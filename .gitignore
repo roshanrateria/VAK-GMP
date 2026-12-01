@@ -1,0 +1,34 @@
+# Dependencies & build output
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python & caches
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+
+# Temporary / regenerable media artifacts
+output.mp3
+demo/raw/
+demo/audio/
+demo/audit_frames/
+presentation/audit_slides/
+
+# Heavy generated / external media binaries (kept locally; regenerable via scripts)
+demo/VAK-GMP_Proposed_Solution_Demo.mp4
+presentation/*.pptx
+presentation/assets/template/_raw_*.png

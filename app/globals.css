@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-ibm-plex-sans), "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --bg-alabaster: #F5F6F4;
+  --bg-elevated: #FFFFFF;
+  --border-hairline: #DFE3DE;
+  --border-rail: #D1D6D1;
+  --bg-carbon: #0D100F;
+  --bg-carbon-sub: #161B19;
+  --border-carbon: #252C29;
+  --ink-light-primary: #111513;
+  --ink-light-secondary: #5A6560;
+  --ink-dark-primary: #F1F4F2;
+  --ink-dark-secondary: #8A9691;
+  --status-emerald: #0D7A5F;
+  --status-emerald-soft: #E8F5F0;
+  --status-cobalt: #1E50B5;
+  --status-cobalt-soft: #EBF1FC;
+  --status-amber: #B45309;
+  --status-amber-soft: #FEF3C7;
+  --status-vermilion: #B91C1C;
+  --status-vermilion-soft: #FEE2E2;
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 1;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hazard-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(185, 28, 28, 0.14),
+    rgba(185, 28, 28, 0.14) 5px,
+    rgba(185, 28, 28, 0.03) 5px,
+    rgba(185, 28, 28, 0.03) 10px
+  );
+}
+
+.hazard-hatch-dark {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(185, 28, 28, 0.1),
+    rgba(185, 28, 28, 0.1) 4px,
+    transparent 4px,
+    transparent 9px
+  );
+}
+
+/* Precision 4px instrument scrollbars */
+* {
+  scrollbar-width: thin;
+}
+
+.instrument-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #CBD2CB transparent;
+}
+
+.instrument-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.instrument-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.instrument-scroll::-webkit-scrollbar-thumb {
+  background: #CBD2CB;
+  border-radius: 2px;
+}
+
+.instrument-scroll-dark {
+  scrollbar-width: thin;
+  scrollbar-color: #2C3531 #0D100F;
+}
+
+.instrument-scroll-dark::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.instrument-scroll-dark::-webkit-scrollbar-track {
+  background: #0D100F;
+}
+
+.instrument-scroll-dark::-webkit-scrollbar-thumb {
+  background: #2C3531;
+  border-radius: 2px;
+}

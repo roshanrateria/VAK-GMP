@@ -1,0 +1,347 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { Camera, VideoOff } from "lucide-react";
+import {
+  CleanroomSceneCanvas,
+  CleanroomSceneCanvasHandle,
+} from "@/components/CleanroomSceneCanvas";
+import { CameraSceneId, CvLockTag, TelemetrySnapshot } from "@/lib/types";
+
+interface OpticalViewportProps {
+  activeScene: CameraSceneId;
+  useWebcam: boolean;
+  cvTags: CvLockTag[];
+  telemetry: TelemetrySnapshot;
+  onSelectScene: (scene: CameraSceneId) => void;
+  onToggleWebcam: () => void;
+  onFrameCaptureReady?: (capturer: () => string | undefined) => void;
+  onSendLiveFrame?: (base64Jpeg: string) => void;
+}
+
+const QUICK_SCENES: Array<{ id: CameraSceneId; label: string }> = [
+  { id: "drum-p882", label: "P-882" },
+  { id: "scale-1240", label: "12.40 KG" },
+  { id: "bin-m104", label: "M-104" },
+  { id: "pressure-12pa", label: "12 PA" },
+  { id: "bin-m112", label: "M-112" },
+];
+
+export function OpticalViewport({
+  activeScene,
+  useWebcam,
+  cvTags,
+  telemetry,
+  onSelectScene,
+  onToggleWebcam,
+  onFrameCaptureReady,
+  onSendLiveFrame,
+}: OpticalViewportProps) {
+  const sceneCanvasRef = useRef<CleanroomSceneCanvasHandle | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hiddenCaptureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [frameTick, setFrameTick] = useState(telemetry.fpsCount);
+  const [shutterBlink, setShutterBlink] = useState(true);
+  const [webcamError, setWebcamError] = useState<string | null>(null);
+
+  // Register frame capture callback for QA Deviation thumbnails
+  useEffect(() => {
+    if (!onFrameCaptureReady) return;
+    onFrameCaptureReady(() => {
+      if (useWebcam && videoRef.current && videoRef.current.readyState >= 2) {
+        const c =
+          hiddenCaptureCanvasRef.current ?? document.createElement("canvas");
+        hiddenCaptureCanvasRef.current = c;
+        c.width = 640;
+        c.height = 360;
+        const ctx = c.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(videoRef.current, 0, 0, 640, 360);
+          return c.toDataURL("image/jpeg", 0.8);
+        }
+      }
+      return sceneCanvasRef.current?.captureJpegDataUrl();
+    });
+  }, [onFrameCaptureReady, useWebcam]);
+
+  // 1FPS Optical Heartbeat & Live JPEG frame transmission
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setFrameTick((t) => t + 1);
+      setShutterBlink(false);
+      window.setTimeout(() => setShutterBlink(true), 180);
+
+      if (onSendLiveFrame) {
+        if (useWebcam && videoRef.current && videoRef.current.readyState >= 2) {
+          const c =
+            hiddenCaptureCanvasRef.current ?? document.createElement("canvas");
+          hiddenCaptureCanvasRef.current = c;
+          c.width = 640;
+          c.height = 360;
+          const ctx = c.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(videoRef.current, 0, 0, 640, 360);
+            onSendLiveFrame(c.toDataURL("image/jpeg", 0.72));
+          }
+        } else {
+          const dataUrl = sceneCanvasRef.current?.captureJpegDataUrl();
+          if (dataUrl) onSendLiveFrame(dataUrl);
+        }
+      }
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [onSendLiveFrame, useWebcam]);
+
+  // Manage live getUserMedia webcam feed when toggled on
+  useEffect(() => {
+    if (!useWebcam) {
+      setWebcamError(null);
+      return;
+    }
+
+    let active = true;
+    let stream: MediaStream | null = null;
+
+    navigator.mediaDevices
+      .getUserMedia({ video: { width: 1280, height: 720 }, audio: false })
+      .then((mediaStream) => {
+        if (!active) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = mediaStream;
+        setWebcamError(null);
+        if (videoRef.current) {
+          videoRef.current.srcObject = mediaStream;
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setWebcamError("WEBCAM PERMISSION DENIED · FALLBACK ACTIVE");
+        }
+      });
+
+    return () => {
+      active = false;
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, [useWebcam]);
+
+  const pressureLow = telemetry.diffPressurePa < 15.0;
+
+  return (
+    <section
+      data-studio-target="optical-viewport"
+      className="relative w-full h-[43%] min-h-[192px] bg-[#0D100F] border-b border-[#252C29] overflow-hidden flex flex-col"
+    >
+      {/* Main Optical Frame */}
+      <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#0D100F]">
+        {useWebcam && !webcamError ? (
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <CleanroomSceneCanvas
+            ref={sceneCanvasRef}
+            scene={activeScene}
+            frameTick={frameTick}
+          />
+        )}
+
+        {useWebcam && webcamError && (
+          <div className="absolute inset-x-0 top-10 flex justify-center pointer-events-none">
+            <span className="px-2 py-0.5 rounded-[4px] bg-[#161B19] border border-[#B45309] font-mono text-[10px] text-[#FEF3C7] flex items-center gap-1.5">
+              <VideoOff size={11} strokeWidth={1.5} /> {webcamError}
+            </span>
+          </div>
+        )}
+
+        {/* Zeiss-style SVG Optical Reticle Overlay */}
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 640 360"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {/* Outer corner brackets */}
+          <path
+            d="M 16 42 L 16 16 L 42 16 M 598 16 L 624 16 L 624 42 M 16 318 L 16 344 L 42 344 M 598 344 L 624 344 L 624 318"
+            stroke="rgba(241,244,242,0.45)"
+            strokeWidth="1"
+            fill="none"
+          />
+          {/* Center crosshairs */}
+          <line
+            x1="306"
+            y1="180"
+            x2="316"
+            y2="180"
+            stroke="rgba(241,244,242,0.35)"
+            strokeWidth="1"
+          />
+          <line
+            x1="324"
+            y1="180"
+            x2="334"
+            y2="180"
+            stroke="rgba(241,244,242,0.35)"
+            strokeWidth="1"
+          />
+          <line
+            x1="320"
+            y1="166"
+            x2="320"
+            y2="176"
+            stroke="rgba(241,244,242,0.35)"
+            strokeWidth="1"
+          />
+          <line
+            x1="320"
+            y1="184"
+            x2="320"
+            y2="194"
+            stroke="rgba(241,244,242,0.35)"
+            strokeWidth="1"
+          />
+          <circle
+            cx="320"
+            cy="180"
+            r="22"
+            stroke="rgba(241,244,242,0.16)"
+            strokeWidth="1"
+            fill="none"
+          />
+        </svg>
+
+        {/* Top-left REC 1.0 FPS shutter tick indicator */}
+        <div className="absolute top-2.5 left-3 flex items-center gap-2 bg-[#0D100F]/85 border border-[#252C29] rounded-[4px] px-2 py-1">
+          <span
+            className="w-2 h-2 rounded-full bg-[#0D7A5F] transition-opacity duration-150"
+            style={{ opacity: shutterBlink ? 1 : 0.35 }}
+          />
+          <span className="font-mono text-[10px] tracking-[0.06em] text-[#F1F4F2]">
+            REC · 1.0 FPS · 1080P
+          </span>
+          <span className="font-mono text-[10px] text-[#8A9691] pl-1 border-l border-[#252C29]">
+            FRM {String(frameTick).padStart(4, "0")}
+          </span>
+        </div>
+
+        {/* Top-right Environmental Telemetry Overlay */}
+        <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
+          <span
+            className={`px-2 py-1 rounded-[4px] border font-mono text-[10px] font-medium ${
+              pressureLow
+                ? "bg-[#B91C1C] border-[#FEE2E2]/40 text-[#FFFFFF]"
+                : "bg-[#0D100F]/85 border-[#252C29] text-[#F1F4F2]"
+            }`}
+          >
+            ΔP {telemetry.diffPressurePa.toFixed(1)} PA
+          </span>
+          <span className="px-2 py-1 rounded-[4px] bg-[#0D100F]/85 border border-[#252C29] font-mono text-[10px] text-[#8A9691]">
+            {telemetry.tempCelsius.toFixed(1)}°C · {telemetry.rhPercent}% RH
+          </span>
+        </div>
+
+        {/* Rectilinear CV Lock-On Tags */}
+        {cvTags.map((tag) => {
+          const [x, y, w, h] = tag.box;
+          const isViolation = tag.status === "VIOLATION";
+          const isCaution = tag.status === "CAUTION";
+          const borderColor = isViolation
+            ? "border-[#B91C1C]"
+            : isCaution
+            ? "border-[#B45309]"
+            : "border-[#0D7A5F]";
+          const labelBg = isViolation
+            ? "bg-[#B91C1C] text-[#FFFFFF]"
+            : isCaution
+            ? "bg-[#B45309] text-[#FFFFFF]"
+            : "bg-[#0D7A5F] text-[#FFFFFF]";
+
+          return (
+            <div
+              key={tag.id}
+              style={{
+                left: `${x}%`,
+                top: `${y}%`,
+                width: `${w}%`,
+                height: `${h}%`,
+              }}
+              className={`absolute pointer-events-none border ${borderColor} ${
+                isViolation ? "hazard-hatch-dark" : "bg-[#0D7A5F]/5"
+              }`}
+            >
+              {/* Corner Ticks */}
+              <span
+                className={`absolute -top-[1px] -left-[1px] w-2 h-2 border-t-2 border-l-2 ${borderColor}`}
+              />
+              <span
+                className={`absolute -top-[1px] -right-[1px] w-2 h-2 border-t-2 border-r-2 ${borderColor}`}
+              />
+              <span
+                className={`absolute -bottom-[1px] -left-[1px] w-2 h-2 border-b-2 border-l-2 ${borderColor}`}
+              />
+              <span
+                className={`absolute -bottom-[1px] -right-[1px] w-2 h-2 border-b-2 border-r-2 ${borderColor}`}
+              />
+
+              {/* Tag Header */}
+              <div
+                className={`inline-block px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-[0.04em] whitespace-nowrap ${labelBg}`}
+              >
+                {tag.label}
+              </div>
+
+              {/* Sub-readout */}
+              <div className="mt-0.5 inline-block bg-[#0D100F]/90 border border-[#252C29] px-1.5 py-0.5 font-mono text-[9px] text-[#F1F4F2] whitespace-nowrap">
+                {tag.meta}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Bottom Compact Camera Scene Bar */}
+      <div className="h-[30px] bg-[#161B19] border-t border-[#252C29] px-2.5 flex items-center justify-between gap-2 shrink-0">
+        <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#8A9691] whitespace-nowrap">
+          OPTICAL BENCH FEED
+        </span>
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {QUICK_SCENES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onSelectScene(s.id)}
+              className={`px-1.5 py-0.5 rounded-[3px] border font-mono text-[9px] transition-colors cursor-pointer whitespace-nowrap ${
+                !useWebcam && activeScene === s.id
+                  ? "bg-[#1E50B5] border-[#1E50B5] text-[#FFFFFF]"
+                  : "bg-[#0D100F] border-[#252C29] text-[#8A9691] hover:text-[#F1F4F2]"
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={onToggleWebcam}
+            className={`px-1.5 py-0.5 rounded-[3px] border font-mono text-[9px] flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+              useWebcam
+                ? "bg-[#0D7A5F] border-[#0D7A5F] text-[#FFFFFF]"
+                : "bg-[#0D100F] border-[#252C29] text-[#8A9691] hover:text-[#F1F4F2]"
+            }`}
+          >
+            <Camera size={10} strokeWidth={1.5} /> CAM
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}

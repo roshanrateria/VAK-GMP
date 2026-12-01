@@ -1,0 +1,82 @@
+{
+  "totalVideoMs": 108324,
+  "cues": [
+    {
+      "id": "cue_01",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_01.wav",
+      "startMs": 1016,
+      "durationSec": 10.92,
+      "chapter": "01 / THE CLEANROOM PROBLEM"
+    },
+    {
+      "id": "cue_02",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_02.wav",
+      "startMs": 12302,
+      "durationSec": 9.336,
+      "chapter": "02 / LIVE VOICE + 1FPS VISION"
+    },
+    {
+      "id": "cue_03",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_03.wav",
+      "startMs": 22003,
+      "durationSec": 11.376,
+      "chapter": "02 / LIVE VOICE + 1FPS VISION"
+    },
+    {
+      "id": "cue_04",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_04.wav",
+      "startMs": 33743,
+      "durationSec": 10.344,
+      "chapter": "02 / LIVE VOICE + 1FPS VISION"
+    },
+    {
+      "id": "cue_05",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_05.wav",
+      "startMs": 44502,
+      "durationSec": 7.776,
+      "chapter": "03 / BARGE-IN & POLICY BLOCK"
+    },
+    {
+      "id": "cue_06",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_06.wav",
+      "startMs": 52633,
+      "durationSec": 9.456,
+      "chapter": "03 / BARGE-IN & POLICY BLOCK"
+    },
+    {
+      "id": "cue_07",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_07.wav",
+      "startMs": 62455,
+      "durationSec": 9.792,
+      "chapter": "03 / BARGE-IN & POLICY BLOCK"
+    },
+    {
+      "id": "cue_08",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_08.wav",
+      "startMs": 72605,
+      "durationSec": 7.392,
+      "chapter": "04 / DUAL-WITNESS QA GATE"
+    },
+    {
+      "id": "cue_09",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_09.wav",
+      "startMs": 80359,
+      "durationSec": 10.824,
+      "chapter": "05 / ALCOA+ HASH SEAL & ROI"
+    },
+    {
+      "id": "cue_10",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_10.wav",
+      "startMs": 91488,
+      "durationSec": 2.856,
+      "chapter": "05 / ALCOA+ HASH SEAL & ROI"
+    },
+    {
+      "id": "cue_11",
+      "wavPath": "C:\\Users\\rater\\Downloads\\Pharma\\demo\\audio\\cue_11.wav",
+      "startMs": 97766,
+      "durationSec": 9.336,
+      "chapter": "05 / ALCOA+ HASH SEAL & ROI"
+    }
+  ]
+}
