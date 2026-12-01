@@ -1,0 +1,19 @@
+{
+  "sourceWidthPx": 2048,
+  "sourceHeightPx": 1152,
+  "slideWIn": 13.333,
+  "slideHIn": 7.5,
+  "slide1HeroPx": [
+    2048,
+    604
+  ],
+  "slide1HeroHIn": 3.9323,
+  "headerPx": [
+    2048,
+    130
+  ],
+  "headerHIn": 0.8464,
+  "footerStartPx": 1113,
+  "footerHIn": 0.2539,
+  "footerYIn": 7.2461
+}
