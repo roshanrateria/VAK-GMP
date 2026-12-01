@@ -1,167 +1,56 @@
-import {
-  evaluatePolicyGateway,
-  PolicyEvaluationContext,
-  queryGmpSop,
-  verifyLotInventory,
-} from "@/lib/policy-gateway";
 import { ToolTraceItem } from "@/lib/types";
 
 export interface GeminiLiveCallbacks {
-  onStatusChange: (connected: boolean, info?: string) => void;
+  onStatusChange: (
+    connected: boolean,
+    info?: string,
+    meta?: { proactiveAudio?: boolean; model?: string; provider?: string }
+  ) => void;
   onAudioChunk: (base64Pcm24k: string, ttfaMs?: number) => void;
-  onTranscriptText: (text: string) => void;
+  onTranscript: (payload: {
+    speaker: "OPERATOR" | "VAK-GMP";
+    text: string;
+    finished: boolean;
+    languageTag: string;
+  }) => void;
   onInterrupted: () => void;
-  onToolExecuted: (trace: ToolTraceItem, rawResult: Record<string, unknown>) => void;
+  onTurnComplete: () => void;
+  onToolTrace: (
+    trace: ToolTraceItem,
+    rawResult?: Record<string, unknown>
+  ) => void;
   onError: (message: string) => void;
 }
 
-const GEMINI_LIVE_WS_ENDPOINT =
-  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-
-const GEMINI_SYSTEM_INSTRUCTION = `You are VAK-GMP, a precision pharmaceutical cleanroom GMP Voice + Vision compliance agent assisting operators in Cleanroom Suite 04 (Grade B) for Batch B-409 (Paracetamol IP 500mg).
-Speak concisely in clear Hinglish or English matching the operator.
-CRITICAL GMP RULES:
-1. Always call verify_lot_inventory and check_cleanroom_telemetry before staging any dispensing step.
-2. Always enforce mandatory spoken read-back confirmation before calling commit_ebmr_entry.
-3. If any lot is QUARANTINED or differential pressure is below 15.0 Pa, immediately trigger trigger_qa_deviation and stop dispensing.`;
-
-const GEMINI_TOOL_DECLARATIONS = [
-  {
-    functionDeclarations: [
-      {
-        name: "verify_lot_inventory",
-        description:
-          "Query ERP inventory status, expiry date, and QC release status for a pharmaceutical material lot.",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            lot_id: { type: "STRING", description: "Lot identifier e.g. P-882, M-104, M-112" },
-          },
-          required: ["lot_id"],
-        },
-      },
-      {
-        name: "query_gmp_sop",
-        description:
-          "Retrieve active SOP rule and thresholds from Vertex RAG SOP index (rejecting superseded revisions).",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            query: { type: "STRING", description: "Compliance topic or SOP question" },
-          },
-          required: ["query"],
-        },
-      },
-      {
-        name: "check_cleanroom_telemetry",
-        description:
-          "Read live cleanroom Grade B differential pressure (Pa), temperature, and relative humidity.",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            suite_id: { type: "STRING", description: "Cleanroom suite id, e.g. SUITE-04" },
-          },
-          required: ["suite_id"],
-        },
-      },
-      {
-        name: "stage_ebmr_entry",
-        description:
-          "Stage an eBMR step for mandatory spoken read-back verification before ALCOA+ commit.",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            step_id: { type: "STRING" },
-            lot_id: { type: "STRING" },
-            weight_kg: { type: "NUMBER" },
-          },
-          required: ["step_id", "lot_id", "weight_kg"],
-        },
-      },
-      {
-        name: "commit_ebmr_entry",
-        description:
-          "Commit and cryptographically seal an eBMR step after spoken read-back confirmation. Subject to Policy Gateway.",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            step_id: { type: "STRING" },
-            lot_id: { type: "STRING" },
-            weight_kg: { type: "NUMBER" },
-            readback_confirmed: { type: "BOOLEAN" },
-            diff_pressure_pa: { type: "NUMBER" },
-          },
-          required: ["step_id", "lot_id", "readback_confirmed"],
-        },
-      },
-      {
-        name: "trigger_qa_deviation",
-        description:
-          "Open an OOS Deviation Report and lock the batch in QA_HOLD when a GMP violation is detected.",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            code: { type: "STRING" },
-            reason: { type: "STRING" },
-          },
-          required: ["code", "reason"],
-        },
-      },
-    ],
-  },
-];
+const DEFAULT_BACKEND_WS_BASE =
+  process.env.NEXT_PUBLIC_BACKEND_WS_URL ?? "ws://localhost:8000/ws/live";
 
 export class GeminiLiveClient {
   private ws: WebSocket | null = null;
   private callbacks: GeminiLiveCallbacks;
-  private getContext: () => PolicyEvaluationContext;
   private turnStartMs = 0;
   private firstAudioRecorded = false;
+  private activeSessionId = "";
 
-  constructor(
-    callbacks: GeminiLiveCallbacks,
-    getContext: () => PolicyEvaluationContext
-  ) {
+  constructor(callbacks: GeminiLiveCallbacks) {
     this.callbacks = callbacks;
-    this.getContext = getContext;
   }
 
   public isConnected(): boolean {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
-  public connect(apiKey: string) {
+  public connect(wsBaseUrl?: string) {
     this.disconnect();
-    const trimmed = apiKey.trim();
-    if (!trimmed) {
-      this.callbacks.onError("API key required for Gemini Live API connection.");
-      return;
-    }
+    const base = (wsBaseUrl?.trim() || DEFAULT_BACKEND_WS_BASE).replace(/\/+$/, "");
+    this.activeSessionId = `vak-b409-${Date.now().toString(36)}`;
+    const url = `${base}/${encodeURIComponent(this.activeSessionId)}`;
 
-    const url = `${GEMINI_LIVE_WS_ENDPOINT}?key=${encodeURIComponent(trimmed)}`;
     const ws = new WebSocket(url);
     this.ws = ws;
 
     ws.onopen = () => {
-      const setupPayload = {
-        setup: {
-          model: "models/gemini-2.5-flash-native-audio-preview-09-2025",
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: "Aoede" },
-              },
-            },
-          },
-          systemInstruction: {
-            parts: [{ text: GEMINI_SYSTEM_INSTRUCTION }],
-          },
-          tools: GEMINI_TOOL_DECLARATIONS,
-        },
-      };
-      ws.send(JSON.stringify(setupPayload));
-      this.callbacks.onStatusChange(true, "GEMINI LIVE CONNECTED");
+      this.callbacks.onStatusChange(true, "CONNECTING ADK LIVE SPINE...");
     };
 
     ws.onmessage = (event) => {
@@ -169,24 +58,33 @@ export class GeminiLiveClient {
     };
 
     ws.onerror = () => {
-      this.callbacks.onError("Gemini Live WebSocket transport error.");
+      this.callbacks.onError(
+        `ADK Live WebSocket error (${url}). Ensure FastAPI backend is running on port 8000.`
+      );
       this.callbacks.onStatusChange(false, "TRANSPORT ERROR");
     };
 
     ws.onclose = () => {
-      this.ws = null;
-      this.callbacks.onStatusChange(false, "DISCONNECTED");
+      if (this.ws === ws) {
+        this.ws = null;
+        this.turnStartMs = 0;
+        this.firstAudioRecorded = false;
+        this.callbacks.onStatusChange(false, "ADK LIVE DISCONNECTED");
+      }
     };
   }
 
   public disconnect() {
     if (this.ws) {
+      const target = this.ws;
+      this.ws = null;
+      this.turnStartMs = 0;
+      this.firstAudioRecorded = false;
       try {
-        this.ws.close();
+        target.close();
       } catch {
         // ignore close errors
       }
-      this.ws = null;
     }
   }
 
@@ -198,14 +96,9 @@ export class GeminiLiveClient {
     }
     this.ws?.send(
       JSON.stringify({
-        realtimeInput: {
-          mediaChunks: [
-            {
-              mimeType: "audio/pcm;rate=16000",
-              data: base64Audio,
-            },
-          ],
-        },
+        type: "audio",
+        mimeType: "audio/pcm;rate=16000",
+        data: base64Audio,
       })
     );
   }
@@ -215,14 +108,9 @@ export class GeminiLiveClient {
     const clean = base64Jpeg.replace(/^data:image\/jpeg;base64,/, "");
     this.ws?.send(
       JSON.stringify({
-        realtimeInput: {
-          mediaChunks: [
-            {
-              mimeType: "image/jpeg",
-              data: clean,
-            },
-          ],
-        },
+        type: "video",
+        mimeType: "image/jpeg",
+        data: clean,
       })
     );
   }
@@ -233,10 +121,8 @@ export class GeminiLiveClient {
     this.firstAudioRecorded = false;
     this.ws?.send(
       JSON.stringify({
-        clientContent: {
-          turns: [{ role: "user", parts: [{ text }] }],
-          turnComplete: true,
-        },
+        type: "text",
+        text,
       })
     );
   }
@@ -258,187 +144,124 @@ export class GeminiLiveClient {
       return;
     }
 
-    const serverContent = msg.serverContent as Record<string, unknown> | undefined;
-    if (serverContent) {
-      if (serverContent.interrupted === true) {
-        this.callbacks.onInterrupted();
+    const kind = String(msg.type ?? "");
+
+    if (kind === "session_ready") {
+      const model = typeof msg.model === "string" ? msg.model : "gemini-live";
+      const provider =
+        typeof msg.provider === "string" ? msg.provider.toUpperCase() : "ADK";
+      const proactiveAudio =
+        typeof msg.proactiveAudio === "boolean" ? msg.proactiveAudio : undefined;
+      this.callbacks.onStatusChange(
+        true,
+        `ADK LIVE READY · ${provider} · ${model}`,
+        { proactiveAudio, model, provider }
+      );
+      return;
+    }
+
+    if (kind === "audio") {
+      const data = typeof msg.data === "string" ? msg.data : "";
+      if (!data) return;
+
+      let ttfaMs =
+        typeof msg.ttfaMs === "number" && msg.ttfaMs > 0
+          ? Math.round(msg.ttfaMs)
+          : undefined;
+      if (ttfaMs === undefined && !this.firstAudioRecorded && this.turnStartMs > 0) {
+        ttfaMs = Math.max(80, Math.round(performance.now() - this.turnStartMs));
+        this.firstAudioRecorded = true;
+      } else if (ttfaMs !== undefined) {
+        this.firstAudioRecorded = true;
       }
-      if (serverContent.turnComplete === true) {
+      this.callbacks.onAudioChunk(data, ttfaMs);
+      return;
+    }
+
+    if (kind === "transcript") {
+      const text = typeof msg.text === "string" ? msg.text : "";
+      if (!text.trim()) return;
+      const speaker = msg.speaker === "OPERATOR" ? "OPERATOR" : "VAK-GMP";
+      this.callbacks.onTranscript({
+        speaker,
+        text,
+        finished: msg.finished === true,
+        languageTag:
+          typeof msg.languageTag === "string" ? msg.languageTag : "HI-EN",
+      });
+      return;
+    }
+
+    if (kind === "barge_in") {
+      this.turnStartMs = 0;
+      this.firstAudioRecorded = false;
+      this.callbacks.onInterrupted();
+      return;
+    }
+
+    if (kind === "turn_complete") {
+      if (this.firstAudioRecorded) {
         this.turnStartMs = 0;
         this.firstAudioRecorded = false;
       }
-
-      const modelTurn = serverContent.modelTurn as
-        | { parts?: Array<Record<string, unknown>> }
-        | undefined;
-      if (modelTurn?.parts) {
-        for (const part of modelTurn.parts) {
-          const inlineData = part.inlineData as
-            | { mimeType?: string; data?: string }
-            | undefined;
-          if (inlineData?.data && inlineData.mimeType?.startsWith("audio/")) {
-            let ttfaMs: number | undefined;
-            if (!this.firstAudioRecorded && this.turnStartMs > 0) {
-              ttfaMs = Math.max(120, Math.round(performance.now() - this.turnStartMs));
-              this.firstAudioRecorded = true;
-            }
-            this.callbacks.onAudioChunk(inlineData.data, ttfaMs);
-          }
-          if (typeof part.text === "string" && part.text.trim()) {
-            this.callbacks.onTranscriptText(part.text.trim());
-          }
-        }
-      }
+      this.callbacks.onTurnComplete();
+      return;
     }
 
-    const toolCall = msg.toolCall as
-      | {
-          functionCalls?: Array<{
-            id: string;
-            name: string;
-            args?: Record<string, unknown>;
-          }>;
-        }
-      | undefined;
-
-    if (toolCall?.functionCalls?.length) {
-      const responses: Array<{
-        id: string;
-        name: string;
-        response: Record<string, unknown>;
-      }> = [];
-
-      for (const call of toolCall.functionCalls) {
-        const args = call.args ?? {};
-        const { trace, response } = this.executeToolWithPolicyGateway(
-          call.name,
-          args
-        );
-        this.callbacks.onToolExecuted(trace, response);
-        responses.push({
-          id: call.id,
-          name: call.name,
-          response,
-        });
-      }
-
-      if (this.isConnected()) {
-        this.ws?.send(
-          JSON.stringify({
-            toolResponse: {
-              functionResponses: responses,
-            },
-          })
-        );
-      }
+    if (kind === "tool_call") {
+      const id =
+        typeof msg.id === "string" ? msg.id : `tool-${Date.now().toString(36)}`;
+      const toolName = String(msg.toolName ?? "adk.tool");
+      const argsSummary = JSON.stringify(msg.args ?? {});
+      this.callbacks.onToolTrace({
+        id,
+        toolName,
+        argsSummary,
+        durationMs: 0,
+        status: "RUNNING",
+        resultSummary: "Executing ADK live tool...",
+        timestamp:
+          typeof msg.timestamp === "string"
+            ? msg.timestamp
+            : new Date().toLocaleTimeString("en-GB", { hour12: false }),
+      });
+      return;
     }
-  }
 
-  private executeToolWithPolicyGateway(
-    name: string,
-    args: Record<string, unknown>
-  ): { trace: ToolTraceItem; response: Record<string, unknown> } {
-    const context = this.getContext();
-    const start = performance.now();
-    const nowTime = new Date().toLocaleTimeString("en-GB", { hour12: false });
-
-    const policy = evaluatePolicyGateway(name, args, context);
-    if (!policy.allowed) {
-      const trace: ToolTraceItem = {
-        id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        toolName: `policy_gateway.enforce_gmp_rule(${name})`,
-        argsSummary: JSON.stringify(args),
-        durationMs: policy.durationMs,
-        status: "POLICY_BLOCKED",
-        resultSummary: policy.resultSummary,
-        policyTag: policy.code,
-        timestamp: nowTime,
-      };
-      return {
-        trace,
-        response: {
-          status: "POLICY_BLOCKED",
-          code: policy.code,
-          reason: policy.reason,
-          citations: policy.citations,
+    if (kind === "tool_result") {
+      this.turnStartMs = performance.now();
+      this.firstAudioRecorded = false;
+      const id =
+        typeof msg.id === "string" ? msg.id : `tool-${Date.now().toString(36)}`;
+      const status =
+        msg.status === "WARNING" || msg.status === "POLICY_BLOCKED"
+          ? msg.status
+          : "OK";
+      this.callbacks.onToolTrace(
+        {
+          id,
+          toolName: String(msg.toolName ?? "adk.tool"),
+          argsSummary: "",
+          durationMs:
+            typeof msg.durationMs === "number" ? Math.round(msg.durationMs) : 12,
+          status,
+          resultSummary: String(msg.resultSummary ?? "Completed"),
+          timestamp:
+            typeof msg.timestamp === "string"
+              ? msg.timestamp
+              : new Date().toLocaleTimeString("en-GB", { hour12: false }),
         },
-      };
+        (msg.rawResult as Record<string, unknown> | undefined) ?? undefined
+      );
+      return;
     }
 
-    if (name === "verify_lot_inventory") {
-      const lotId = String(args.lot_id ?? "");
-      const lot = verifyLotInventory(lotId);
-      const durationMs = Math.max(42, Math.round(performance.now() - start + 86));
-      const trace: ToolTraceItem = {
-        id: `tool-${Date.now()}`,
-        toolName: `erp.verify_lot(id="${lotId}")`,
-        argsSummary: `lot_id=${lotId}`,
-        durationMs,
-        status: lot?.status === "QUARANTINED" ? "WARNING" : "OK",
-        resultSummary: lot
-          ? lot.status === "QUARANTINED"
-            ? `STATUS: QUARANTINED (${lot.blockReason ?? lot.expiryDate})`
-            : `STATUS: RELEASED · EXP ${lot.expiryDate} · ${lot.qcCertRef}`
-          : `LOT ${lotId} NOT FOUND`,
-        timestamp: nowTime,
-      };
-      return {
-        trace,
-        response: lot
-          ? { ...lot }
-          : { status: "NOT_FOUND", lot_id: lotId },
-      };
+    if (kind === "error") {
+      const message =
+        typeof msg.message === "string"
+          ? msg.message
+          : "Unknown ADK Live backend error.";
+      this.callbacks.onError(message);
     }
-
-    if (name === "query_gmp_sop") {
-      const q = String(args.query ?? "");
-      const sop = queryGmpSop(q);
-      const trace: ToolTraceItem = {
-        id: `tool-${Date.now()}`,
-        toolName: `vertex_rag.query_sop("${q.slice(0, 28)}")`,
-        argsSummary: q,
-        durationMs: 184,
-        status: "OK",
-        resultSummary: `${sop.sopId} ${sop.revision} · ${sop.ruleSummary}`,
-        supersededRejected: sop.supersededRejected,
-        timestamp: nowTime,
-      };
-      return { trace, response: { ...sop } };
-    }
-
-    if (name === "check_cleanroom_telemetry") {
-      const trace: ToolTraceItem = {
-        id: `tool-${Date.now()}`,
-        toolName: `bms.read_telemetry(suite="${String(args.suite_id ?? "SUITE-04")}")`,
-        argsSummary: "SUITE-04",
-        durationMs: 46,
-        status: context.diffPressurePa < 15 ? "WARNING" : "OK",
-        resultSummary: `DIFF PRESSURE: ${context.diffPressurePa.toFixed(1)} PA (MIN 15.0 PA)`,
-        timestamp: nowTime,
-      };
-      return {
-        trace,
-        response: {
-          suite: "SUITE-04",
-          diff_pressure_pa: context.diffPressurePa,
-          min_limit_pa: 15.0,
-          in_spec: context.diffPressurePa >= 15.0,
-        },
-      };
-    }
-
-    const trace: ToolTraceItem = {
-      id: `tool-${Date.now()}`,
-      toolName: name,
-      argsSummary: JSON.stringify(args),
-      durationMs: 24,
-      status: "OK",
-      resultSummary: policy.resultSummary,
-      timestamp: nowTime,
-    };
-    return {
-      trace,
-      response: { status: "OK", policy: policy.code },
-    };
   }
 }

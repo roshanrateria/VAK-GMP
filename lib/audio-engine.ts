@@ -12,6 +12,7 @@ export class AudioEngine {
   private hepaEnabled = false;
   private micActive = false;
   private nextPlaybackTime = 0;
+  private activePlaybackSources = new Set<AudioBufferSourceNode>();
   private onPcm16Callback: ((base64: string) => void) | null = null;
   private phase = 0;
 
@@ -186,12 +187,26 @@ export class AudioEngine {
       src.connect(this.analyser);
     }
 
+    this.activePlaybackSources.add(src);
+    src.onended = () => {
+      this.activePlaybackSources.delete(src);
+    };
+
     const startAt = Math.max(ctx.currentTime + 0.015, this.nextPlaybackTime);
     src.start(startAt);
     this.nextPlaybackTime = startAt + audioBuffer.duration;
   }
 
   public clearPlaybackQueue() {
+    for (const src of this.activePlaybackSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore already stopped sources
+      }
+    }
+    this.activePlaybackSources.clear();
     if (this.ctx) {
       this.nextPlaybackTime = this.ctx.currentTime;
     }

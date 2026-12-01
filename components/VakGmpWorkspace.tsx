@@ -45,6 +45,10 @@ export function VakGmpWorkspace() {
   const frameCapturerRef = useRef<() => string | undefined>(() => undefined);
   const stateRef = useRef<WorkspaceState>(state);
   stateRef.current = state;
+  const activeLiveTranscriptIdRef = useRef<{
+    OPERATOR?: string;
+    "VAK-GMP"?: string;
+  }>({});
 
   const directorRef = useRef<DemoDirector | null>(null);
   if (!directorRef.current) {
@@ -56,112 +60,171 @@ export function VakGmpWorkspace() {
 
   const liveClientRef = useRef<GeminiLiveClient | null>(null);
   if (!liveClientRef.current) {
-    liveClientRef.current = new GeminiLiveClient(
-      {
-        onStatusChange: (connected, info) => {
-          setState((prev) => ({
-            ...prev,
-            liveConnected: connected,
-            acousticState: connected ? "LISTENING" : "IDLE",
-            transcript: info
-              ? [
-                  ...prev.transcript,
-                  {
-                    id: `tr-ws-${Date.now()}`,
-                    timestamp: new Date().toLocaleTimeString("en-GB", {
-                      hour12: false,
-                    }),
-                    speaker: "SYSTEM",
-                    languageTag: "LIVE SOCKET",
-                    text: info,
-                  },
-                ]
-              : prev.transcript,
-          }));
-        },
-        onAudioChunk: (base64Pcm, ttfaMs) => {
-          getAudioEngine().enqueuePcm24kAudio(base64Pcm);
-          setState((prev) => ({
-            ...prev,
-            acousticState: "SPEAKING",
-            telemetry: {
-              ...prev.telemetry,
-              ttfaMs: ttfaMs ?? prev.telemetry.ttfaMs,
-              isProcessing: false,
-            },
-          }));
-        },
-        onTranscriptText: (text) => {
-          setState((prev) => ({
+    liveClientRef.current = new GeminiLiveClient({
+      onStatusChange: (connected, info, meta) => {
+        setState((prev) => ({
+          ...prev,
+          liveConnected: connected,
+          acousticState: connected
+            ? prev.micActive
+              ? "LISTENING"
+              : "IDLE"
+            : "IDLE",
+          telemetry: {
+            ...prev.telemetry,
+            proactiveAudio: meta?.proactiveAudio ?? prev.telemetry.proactiveAudio,
+            isProcessing: false,
+          },
+          transcript: info
+            ? [
+                ...prev.transcript,
+                {
+                  id: `tr-ws-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                  timestamp: new Date().toLocaleTimeString("en-GB", {
+                    hour12: false,
+                  }),
+                  speaker: "SYSTEM",
+                  languageTag: "ADK LIVE",
+                  text: info,
+                },
+              ]
+            : prev.transcript,
+        }));
+      },
+      onAudioChunk: (base64Pcm, ttfaMs) => {
+        getAudioEngine().enqueuePcm24kAudio(base64Pcm);
+        setState((prev) => ({
+          ...prev,
+          acousticState: "SPEAKING",
+          telemetry: {
+            ...prev.telemetry,
+            ttfaMs: ttfaMs ?? prev.telemetry.ttfaMs,
+            isProcessing: false,
+          },
+        }));
+      },
+      onTranscript: ({ speaker, text, finished, languageTag }) => {
+        const nowTime = new Date().toLocaleTimeString("en-GB", {
+          hour12: false,
+        });
+        const existingId = activeLiveTranscriptIdRef.current[speaker];
+        const targetId =
+          existingId ?? `tr-live-${speaker}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+        if (finished) {
+          delete activeLiveTranscriptIdRef.current[speaker];
+        } else {
+          activeLiveTranscriptIdRef.current[speaker] = targetId;
+        }
+
+        setState((prev) => {
+          const idx = existingId
+            ? prev.transcript.findIndex((item) => item.id === existingId)
+            : -1;
+          if (idx >= 0) {
+            const currentItem = prev.transcript[idx];
+            const curTrim = currentItem.text.trim();
+            const newTrim = text.trim();
+            const isFullFinalReplace =
+              finished &&
+              curTrim.length > 0 &&
+              newTrim.length >= curTrim.length &&
+              newTrim
+                .toLowerCase()
+                .startsWith(curTrim.slice(0, Math.min(10, curTrim.length)).toLowerCase());
+            const separator =
+              currentItem.text.endsWith(" ") || text.startsWith(" ") ? "" : " ";
+            const nextTranscript = [...prev.transcript];
+            nextTranscript[idx] = {
+              ...currentItem,
+              text: isFullFinalReplace
+                ? newTrim
+                : `${currentItem.text}${separator}${text}`.trim(),
+              timestamp: nowTime,
+            };
+            return { ...prev, transcript: nextTranscript };
+          }
+
+          return {
             ...prev,
             transcript: [
               ...prev.transcript,
               {
-                id: `tr-live-${Date.now()}`,
-                timestamp: new Date().toLocaleTimeString("en-GB", {
-                  hour12: false,
-                }),
-                speaker: "VAK-GMP",
-                languageTag: "HI-EN",
-                text,
+                id: targetId,
+                timestamp: nowTime,
+                speaker,
+                languageTag,
+                text: text.trim(),
               },
             ],
-          }));
-        },
-        onInterrupted: () => {
-          getAudioEngine().clearPlaybackQueue();
+          };
+        });
+      },
+      onInterrupted: () => {
+        activeLiveTranscriptIdRef.current = {};
+        getAudioEngine().clearPlaybackQueue();
+        setState((prev) => ({
+          ...prev,
+          acousticState: "BARGE_IN",
+          bargeInSweepActive: true,
+        }));
+        window.setTimeout(() => {
           setState((prev) => ({
             ...prev,
-            acousticState: "BARGE_IN",
-            bargeInSweepActive: true,
+            bargeInSweepActive: false,
+            acousticState: prev.micActive ? "LISTENING" : "IDLE",
           }));
-          window.setTimeout(() => {
-            setState((prev) => ({
+        }, 140);
+      },
+      onTurnComplete: () => {
+        activeLiveTranscriptIdRef.current = {};
+        setState((prev) => ({
+          ...prev,
+          acousticState: prev.micActive ? "LISTENING" : "IDLE",
+          telemetry: { ...prev.telemetry, isProcessing: false },
+        }));
+      },
+      onToolTrace: (trace) => {
+        setState((prev) => {
+          const idx = prev.toolTraces.findIndex((item) => item.id === trace.id);
+          if (idx >= 0) {
+            const updated = [...prev.toolTraces];
+            updated[idx] = {
+              ...updated[idx],
+              ...trace,
+              argsSummary: trace.argsSummary || updated[idx].argsSummary,
+            };
+            return {
               ...prev,
-              bargeInSweepActive: false,
-              acousticState: "LISTENING",
-            }));
-          }, 140);
-        },
-        onToolExecuted: (trace) => {
-          setState((prev) => ({
+              acousticState: "TOOL_EXEC",
+              toolTraces: updated,
+            };
+          }
+          return {
             ...prev,
             acousticState: "TOOL_EXEC",
             toolTraces: [trace, ...prev.toolTraces],
-          }));
-        },
-        onError: (message) => {
-          setState((prev) => ({
-            ...prev,
-            liveConnected: false,
-            transcript: [
-              ...prev.transcript,
-              {
-                id: `tr-err-${Date.now()}`,
-                timestamp: new Date().toLocaleTimeString("en-GB", {
-                  hour12: false,
-                }),
-                speaker: "SYSTEM",
-                languageTag: "GATEWAY NOTICE",
-                text: message,
-              },
-            ],
-          }));
-        },
+          };
+        });
       },
-      () => {
-        const current = stateRef.current;
-        const activeStep = current.steps.find(
-          (s) => s.status === "ACTIVE" || s.status === "AWAITING_READBACK"
-        );
-        return {
-          lotId: activeStep?.lotId?.replace("Lot ", ""),
-          diffPressurePa: current.telemetry.diffPressurePa,
-          readbackConfirmed: current.stagedReadback === null,
-          qaHoldActive: current.batchStatus === "QA_HOLD",
-        };
-      }
-    );
+      onError: (message) => {
+        setState((prev) => ({
+          ...prev,
+          telemetry: { ...prev.telemetry, isProcessing: false },
+          transcript: [
+            ...prev.transcript,
+            {
+              id: `tr-err-${Date.now()}`,
+              timestamp: new Date().toLocaleTimeString("en-GB", {
+                hour12: false,
+              }),
+              speaker: "SYSTEM",
+              languageTag: "ADK ERROR",
+              text: message,
+            },
+          ],
+        }));
+      },
+    });
   }
 
   // Cleanup on unmount
@@ -205,40 +268,17 @@ export function VakGmpWorkspace() {
     }
   }, []);
 
-  const handleModeChange = useCallback(
-    (nextMode: OperationMode) => {
-      if (nextMode === "DEMO") {
-        liveClientRef.current?.disconnect();
-        setState((prev) => ({ ...prev, mode: "DEMO", liveConnected: false }));
-        return;
-      }
+  const handleModeChange = useCallback((nextMode: OperationMode) => {
+    if (nextMode === "DEMO") {
+      activeLiveTranscriptIdRef.current = {};
+      liveClientRef.current?.disconnect();
+      setState((prev) => ({ ...prev, mode: "DEMO", liveConnected: false }));
+      return;
+    }
 
-      setState((prev) => ({ ...prev, mode: "LIVE" }));
-      const effectiveKey =
-        apiKey.trim() || (process.env.NEXT_PUBLIC_GEMINI_API_KEY ?? "").trim();
-
-      if (effectiveKey) {
-        liveClientRef.current?.connect(effectiveKey);
-      } else {
-        setState((prev) => ({
-          ...prev,
-          transcript: [
-            ...prev.transcript,
-            {
-              id: `tr-nokey-${Date.now()}`,
-              timestamp: new Date().toLocaleTimeString("en-GB", {
-                hour12: false,
-              }),
-              speaker: "SYSTEM",
-              languageTag: "LIVE CONFIG",
-              text: "No Gemini API key detected. Open Simulation & Config Sliders (top-right) to paste a key or set NEXT_PUBLIC_GEMINI_API_KEY.",
-            },
-          ],
-        }));
-      }
-    },
-    [apiKey]
-  );
+    setState((prev) => ({ ...prev, mode: "LIVE" }));
+    liveClientRef.current?.connect();
+  }, []);
 
   const handleToggleHepaNoise = useCallback(() => {
     const next = !stateRef.current.telemetry.hepaNoiseInjected;
@@ -273,6 +313,22 @@ export function VakGmpWorkspace() {
   }, []);
 
   const handleTriggerBargeIn = useCallback(() => {
+    if (stateRef.current.mode === "LIVE") {
+      getAudioEngine().clearPlaybackQueue();
+      setState((prev) => ({
+        ...prev,
+        acousticState: "BARGE_IN",
+        bargeInSweepActive: true,
+      }));
+      window.setTimeout(() => {
+        setState((prev) => ({
+          ...prev,
+          bargeInSweepActive: false,
+          acousticState: prev.micActive ? "LISTENING" : "IDLE",
+        }));
+      }, 140);
+      return;
+    }
     directorRef.current?.triggerBargeIn();
   }, []);
 
