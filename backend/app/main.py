@@ -1,4 +1,4 @@
-"""FastAPI entrypoint for VAK-GMP Day 1 Google ADK Bidirectional Live backend."""
+"""FastAPI entrypoint for VAK-GMP Day 2 Policy Gateway, ALCOA+ SQLite Ledger & ADK Live backend."""
 
 from contextlib import asynccontextmanager
 import logging
@@ -7,7 +7,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent import root_agent
+from app.api.rest_batches import router as batches_router
+from app.api.rest_connectors import router as connectors_router
+from app.api.rest_deviations import router as deviations_router
 from app.config import settings
+from app.db.database import dispose_database
+from app.db.seed import seed_if_empty
 from app.ws_live import router as ws_live_router
 
 logging.basicConfig(
@@ -19,20 +24,23 @@ logger = logging.getLogger("vak_gmp.main")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    await seed_if_empty("B-409")
     logger.info(
-        "Starting %s | provider=%s | model=%s | agent=%s",
+        "Starting %s | provider=%s | model=%s | agent=%s | db=%s",
         settings.app_name,
         settings.provider_name,
         settings.gemini_live_model,
         root_agent.name,
+        settings.database_url,
     )
     yield
+    await dispose_database()
     logger.info("Shutting down %s", settings.app_name)
 
 
 app = FastAPI(
-    title="VAK-GMP Live Spine",
-    version="0.1.0",
+    title="VAK-GMP Compliance & ADK Live Backend",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -45,6 +53,9 @@ app.add_middleware(
 )
 
 app.include_router(ws_live_router)
+app.include_router(batches_router)
+app.include_router(deviations_router)
+app.include_router(connectors_router)
 
 
 @app.get("/api/health")
@@ -56,5 +67,12 @@ async def health() -> dict:
         "provider_configured": settings.is_provider_configured,
         "model": settings.gemini_live_model,
         "adk_agent": root_agent.name,
-        "tools": ["verify_lot_inventory", "check_cleanroom_telemetry"],
+        "tools": [
+            "verify_lot_inventory",
+            "check_cleanroom_telemetry",
+            "query_gmp_sop",
+            "stage_ebmr_entry",
+            "commit_ebmr_entry",
+            "trigger_qa_deviation",
+        ],
     }

@@ -28,6 +28,7 @@ interface TopTelemetryBarProps {
   onTriggerBargeIn: () => void;
   onRunScenario: (act: 1 | 2 | 3 | 4) => void;
   onResetDemo: () => void;
+  onResetLiveBatch?: () => void;
 }
 
 const SCENE_OPTIONS: Array<{ id: CameraSceneId; label: string }> = [
@@ -53,6 +54,7 @@ export function TopTelemetryBar({
   onTriggerBargeIn,
   onRunScenario,
   onResetDemo,
+  onResetLiveBatch,
 }: TopTelemetryBarProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
 
@@ -334,6 +336,15 @@ export function TopTelemetryBar({
                   >
                     <RotateCcw size={12} strokeWidth={1.5} /> RESET
                   </button>
+                  {mode === "LIVE" && onResetLiveBatch && (
+                    <button
+                      type="button"
+                      onClick={onResetLiveBatch}
+                      className="px-2 py-1 rounded-[4px] border border-[#1E50B5] bg-[#EBF1FC] text-[#1E50B5] hover:bg-[#DCE7FA] font-mono text-[10px] font-medium flex items-center gap-1 cursor-pointer active:translate-y-[0.5px]"
+                    >
+                      <RotateCcw size={12} strokeWidth={1.5} /> RESET B-409
+                    </button>
+                  )}
                 </div>
               </div>
 

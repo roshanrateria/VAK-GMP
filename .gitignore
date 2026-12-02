@@ -14,8 +14,12 @@ next-env.d.ts
 # Python & caches
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
 venv/
+*.db
+*.sqlite
+*.sqlite3
 
 # OS / Editor
 .DS_Store
@@ -29,6 +33,10 @@ demo/audit_frames/
 presentation/audit_slides/
 
 # Heavy generated / external media binaries (kept locally; regenerable via scripts)
+cam.mp4
+demo/day2_test_audio/
+demo/raw_e2e/
+demo/day2_live_e2e_test.mp4
 demo/VAK-GMP_Proposed_Solution_Demo.mp4
 presentation/*.pptx
 presentation/assets/template/_raw_*.png

@@ -10,6 +10,14 @@ import { TopTelemetryBar } from "@/components/TopTelemetryBar";
 import { TranscriptStream } from "@/components/TranscriptStream";
 import { AudioEngine } from "@/lib/audio-engine";
 import {
+  authorizeDeviation,
+  fetchBatchSnapshot,
+  mapSnapshotToWorkspacePatch,
+  overrideScadaPressure,
+  resetBatch,
+  undoStagedReadback,
+} from "@/lib/backend-api";
+import {
   createInitialWorkspaceState,
   DemoDirector,
   SCENE_CV_PRESETS,
@@ -45,6 +53,18 @@ export function VakGmpWorkspace() {
   const frameCapturerRef = useRef<() => string | undefined>(() => undefined);
   const stateRef = useRef<WorkspaceState>(state);
   stateRef.current = state;
+  const e2eStartMsRef = useRef<number>(
+    typeof performance !== "undefined" ? performance.now() : 0
+  );
+  const audioTapRef = useRef<
+    | ((sample: {
+        dir: "out" | "in";
+        sampleRate: 16000 | 24000;
+        data: string;
+        tMs: number;
+      }) => void)
+    | null
+  >(null);
   const activeLiveTranscriptIdRef = useRef<{
     OPERATOR?: string;
     "VAK-GMP"?: string;
@@ -92,6 +112,12 @@ export function VakGmpWorkspace() {
         }));
       },
       onAudioChunk: (base64Pcm, ttfaMs) => {
+        audioTapRef.current?.({
+          dir: "in",
+          sampleRate: 24000,
+          data: base64Pcm,
+          tMs: Math.round(performance.now() - e2eStartMsRef.current),
+        });
         getAudioEngine().enqueuePcm24kAudio(base64Pcm);
         setState((prev) => ({
           ...prev,
@@ -206,6 +232,51 @@ export function VakGmpWorkspace() {
           };
         });
       },
+      onBatchSnapshot: (snapshot) => {
+        setState((prev) => ({
+          ...prev,
+          ...mapSnapshotToWorkspacePatch(
+            snapshot,
+            prev,
+            frameCapturerRef.current
+          ),
+        }));
+      },
+      onPolicyBlock: ({ code, reason, snapshot }) => {
+        setState((prev) => ({
+          ...prev,
+          ...(snapshot
+            ? mapSnapshotToWorkspacePatch(
+                snapshot,
+                prev,
+                frameCapturerRef.current
+              )
+            : { batchStatus: "QA_HOLD" as const }),
+          transcript: [
+            ...prev.transcript,
+            {
+              id: `tr-policy-${Date.now()}`,
+              timestamp: new Date().toLocaleTimeString("en-GB", {
+                hour12: false,
+              }),
+              speaker: "SYSTEM",
+              languageTag: `POLICY GATEWAY · ${code}`,
+              text: reason,
+            },
+          ],
+        }));
+      },
+      onTelemetryUpdate: (telemetry) => {
+        setState((prev) => ({
+          ...prev,
+          telemetry: {
+            ...prev.telemetry,
+            diffPressurePa: telemetry.diff_pressure_pa,
+            tempCelsius: telemetry.temp_c,
+            rhPercent: Math.round(telemetry.rh_pct),
+          },
+        }));
+      },
       onError: (message) => {
         setState((prev) => ({
           ...prev,
@@ -277,7 +348,21 @@ export function VakGmpWorkspace() {
     }
 
     setState((prev) => ({ ...prev, mode: "LIVE" }));
-    liveClientRef.current?.connect();
+    liveClientRef.current?.connect(undefined, "B-409");
+    void fetchBatchSnapshot("B-409")
+      .then((snapshot) => {
+        setState((prev) => ({
+          ...prev,
+          ...mapSnapshotToWorkspacePatch(
+            snapshot,
+            prev,
+            frameCapturerRef.current
+          ),
+        }));
+      })
+      .catch(() => {
+        // Live WebSocket onerror will surface connection notices cleanly
+      });
   }, []);
 
   const handleToggleHepaNoise = useCallback(() => {
@@ -290,6 +375,7 @@ export function VakGmpWorkspace() {
   }, []);
 
   const handleSelectScene = useCallback((scene: CameraSceneId) => {
+    const pressure = scene === "pressure-12pa" ? 12.0 : 16.8;
     setState((prev) => ({
       ...prev,
       useWebcam: false,
@@ -297,9 +383,14 @@ export function VakGmpWorkspace() {
       cvTags: SCENE_CV_PRESETS[scene],
       telemetry: {
         ...prev.telemetry,
-        diffPressurePa: scene === "pressure-12pa" ? 12.0 : 16.4,
+        diffPressurePa: pressure,
       },
     }));
+    if (stateRef.current.mode === "LIVE") {
+      void overrideScadaPressure("SUITE-04", pressure, "B-409").catch(() => {
+        // ignore transient network errors during scene switch
+      });
+    }
   }, []);
 
   const handleToggleWebcam = useCallback(() => {
@@ -338,6 +429,110 @@ export function VakGmpWorkspace() {
 
   const handleResetDemo = useCallback(() => {
     directorRef.current?.reset();
+  }, []);
+
+  const handleResetLiveBatch = useCallback(() => {
+    void resetBatch("B-409")
+      .then((snapshot) => {
+        setState((prev) => ({
+          ...prev,
+          useWebcam: false,
+          activeScene: "drum-p882",
+          cvTags: SCENE_CV_PRESETS["drum-p882"],
+          ...mapSnapshotToWorkspacePatch(
+            snapshot,
+            prev,
+            frameCapturerRef.current
+          ),
+        }));
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleConfirmReadbackAction = useCallback(() => {
+    if (stateRef.current.mode === "LIVE") {
+      liveClientRef.current?.sendClientText(
+        "Read-back verified. Please commit and seal the staged eBMR entry."
+      );
+      return;
+    }
+    directorRef.current?.confirmReadback();
+  }, []);
+
+  const handleCancelReadbackAction = useCallback(() => {
+    if (stateRef.current.mode === "LIVE") {
+      const staged = stateRef.current.stagedReadback;
+      if (!staged) return;
+      void undoStagedReadback("B-409", staged.stepId)
+        .then((snapshot) => {
+          setState((prev) => ({
+            ...prev,
+            ...mapSnapshotToWorkspacePatch(
+              snapshot,
+              prev,
+              frameCapturerRef.current
+            ),
+          }));
+        })
+        .catch(() => {});
+      return;
+    }
+    directorRef.current?.cancelReadback();
+  }, []);
+
+  const handleAuthorizeQaSwapAction = useCallback(() => {
+    if (stateRef.current.mode === "LIVE") {
+      const dev = stateRef.current.deviation;
+      if (!dev) return;
+      const needsPressureRestore = stateRef.current.telemetry.diffPressurePa < 15.0;
+      void authorizeDeviation(dev.id, {
+        decision: "AUTHORIZE_LOT_SWAP",
+        approved_replacement_lot: "M-112",
+        qa_manager_id: "QA-402",
+        qa_manager_name: "Dr. S. Kulkarni",
+        restore_pressure_pa: needsPressureRestore ? 16.4 : undefined,
+      })
+        .then(({ snapshot }) => {
+          setState((prev) => ({
+            ...prev,
+            activeScene: "bin-m112",
+            cvTags: SCENE_CV_PRESETS["bin-m112"],
+            ...mapSnapshotToWorkspacePatch(
+              snapshot,
+              prev,
+              frameCapturerRef.current
+            ),
+          }));
+        })
+        .catch(() => {});
+      return;
+    }
+    directorRef.current?.authorizeQaSwap();
+  }, []);
+
+  const handleMaintainHardStopAction = useCallback(() => {
+    if (stateRef.current.mode === "LIVE") {
+      const dev = stateRef.current.deviation;
+      if (!dev) return;
+      void authorizeDeviation(dev.id, {
+        decision: "MAINTAIN_HARD_STOP",
+        qa_manager_id: "QA-402",
+        qa_manager_name: "Dr. S. Kulkarni",
+      })
+        .then(({ snapshot }) => {
+          setState((prev) => ({
+            ...prev,
+            ...mapSnapshotToWorkspacePatch(
+              snapshot,
+              prev,
+              frameCapturerRef.current
+            ),
+          }));
+        })
+        .catch(() => {});
+      return;
+    }
+    directorRef.current?.maintainHardStop();
   }, []);
 
   // Global keyboard shortcuts: Space mute, B barge-in, 1-4 advance scenario
@@ -386,8 +581,68 @@ export function VakGmpWorkspace() {
       reset: () => directorRef.current?.reset(),
     };
     (window as unknown as { __vakDemo?: typeof api }).__vakDemo = api;
+    let hasE2e = false;
+    if (
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("e2e") === "1"
+    ) {
+      hasE2e = true;
+      e2eStartMsRef.current = performance.now();
+      const e2eApi = {
+        sendPcm16: (base64Chunk: string) => {
+          if (
+            stateRef.current.mode === "LIVE" &&
+            liveClientRef.current?.isConnected()
+          ) {
+            liveClientRef.current.sendAudioPcm16(base64Chunk);
+            audioTapRef.current?.({
+              dir: "out",
+              sampleRate: 16000,
+              data: base64Chunk,
+              tMs: Math.round(performance.now() - e2eStartMsRef.current),
+            });
+          }
+        },
+        sendText: (text: string) => {
+          liveClientRef.current?.sendClientText(text);
+        },
+        setAudioTap: (
+          cb:
+            | ((sample: {
+                dir: "out" | "in";
+                sampleRate: 16000 | 24000;
+                data: string;
+                tMs: number;
+              }) => void)
+            | null
+        ) => {
+          audioTapRef.current = cb;
+        },
+        resetTimer: () => {
+          e2eStartMsRef.current = performance.now();
+        },
+        getState: () => ({
+          mode: stateRef.current.mode,
+          liveConnected: stateRef.current.liveConnected,
+          acousticState: stateRef.current.acousticState,
+          batchStatus: stateRef.current.batchStatus,
+          activeScene: stateRef.current.activeScene,
+          deviation: stateRef.current.deviation,
+          stagedReadback: stateRef.current.stagedReadback,
+          steps: stateRef.current.steps,
+          toolTraces: stateRef.current.toolTraces,
+          telemetry: stateRef.current.telemetry,
+          transcriptCount: stateRef.current.transcript.length,
+          transcript: stateRef.current.transcript,
+        }),
+      };
+      (window as unknown as { __vakE2e?: typeof e2eApi }).__vakE2e = e2eApi;
+    }
     return () => {
       delete (window as unknown as { __vakDemo?: typeof api }).__vakDemo;
+      if (hasE2e) {
+        delete (window as unknown as { __vakE2e?: unknown }).__vakE2e;
+      }
     };
   }, []);
 
@@ -408,6 +663,7 @@ export function VakGmpWorkspace() {
         onTriggerBargeIn={handleTriggerBargeIn}
         onRunScenario={handleRunScenario}
         onResetDemo={handleResetDemo}
+        onResetLiveBatch={handleResetLiveBatch}
       />
 
       <main className="flex-1 min-h-0 w-full flex">
@@ -447,8 +703,8 @@ export function VakGmpWorkspace() {
             batchStatus={state.batchStatus}
             steps={state.steps}
             stagedReadback={state.stagedReadback}
-            onConfirmReadback={() => directorRef.current?.confirmReadback()}
-            onCancelReadback={() => directorRef.current?.cancelReadback()}
+            onConfirmReadback={handleConfirmReadbackAction}
+            onCancelReadback={handleCancelReadbackAction}
             onRunScenario={handleRunScenario}
           />
 
@@ -460,8 +716,8 @@ export function VakGmpWorkspace() {
 
             <QaDeviationDrawer
               deviation={state.deviation}
-              onAuthorizeSwap={() => directorRef.current?.authorizeQaSwap()}
-              onMaintainHardStop={() => directorRef.current?.maintainHardStop()}
+              onAuthorizeSwap={handleAuthorizeQaSwapAction}
+              onMaintainHardStop={handleMaintainHardStopAction}
             />
           </div>
         </div>

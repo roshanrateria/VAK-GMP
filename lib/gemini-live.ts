@@ -1,3 +1,4 @@
+import { BackendBatchSnapshot, BackendTelemetry } from "@/lib/backend-api";
 import { ToolTraceItem } from "@/lib/types";
 
 export interface GeminiLiveCallbacks {
@@ -19,6 +20,13 @@ export interface GeminiLiveCallbacks {
     trace: ToolTraceItem,
     rawResult?: Record<string, unknown>
   ) => void;
+  onBatchSnapshot?: (snapshot: BackendBatchSnapshot) => void;
+  onPolicyBlock?: (payload: {
+    code: string;
+    reason: string;
+    snapshot?: BackendBatchSnapshot;
+  }) => void;
+  onTelemetryUpdate?: (telemetry: BackendTelemetry) => void;
   onError: (message: string) => void;
 }
 
@@ -40,11 +48,13 @@ export class GeminiLiveClient {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
-  public connect(wsBaseUrl?: string) {
+  public connect(wsBaseUrl?: string, batchId = "B-409") {
     this.disconnect();
     const base = (wsBaseUrl?.trim() || DEFAULT_BACKEND_WS_BASE).replace(/\/+$/, "");
     this.activeSessionId = `vak-b409-${Date.now().toString(36)}`;
-    const url = `${base}/${encodeURIComponent(this.activeSessionId)}`;
+    const url = `${base}/${encodeURIComponent(
+      this.activeSessionId
+    )}?batch_id=${encodeURIComponent(batchId)}`;
 
     const ws = new WebSocket(url);
     this.ws = ws;
@@ -246,6 +256,12 @@ export class GeminiLiveClient {
             typeof msg.durationMs === "number" ? Math.round(msg.durationMs) : 12,
           status,
           resultSummary: String(msg.resultSummary ?? "Completed"),
+          policyTag:
+            typeof msg.policyTag === "string" ? msg.policyTag : undefined,
+          supersededRejected:
+            typeof msg.supersededRejected === "string"
+              ? msg.supersededRejected
+              : undefined,
           timestamp:
             typeof msg.timestamp === "string"
               ? msg.timestamp
@@ -253,6 +269,42 @@ export class GeminiLiveClient {
         },
         (msg.rawResult as Record<string, unknown> | undefined) ?? undefined
       );
+      return;
+    }
+
+    if (kind === "tool_trace") {
+      const trace = msg.trace as ToolTraceItem | undefined;
+      if (trace && trace.id) {
+        this.callbacks.onToolTrace(
+          trace,
+          (msg.rawResult as Record<string, unknown> | undefined) ?? undefined
+        );
+      }
+      return;
+    }
+
+    if (kind === "ebmr_update" || kind === "readback_staged" || kind === "deviation_alert") {
+      const snapshot = msg.snapshot as BackendBatchSnapshot | undefined;
+      if (snapshot) {
+        this.callbacks.onBatchSnapshot?.(snapshot);
+      }
+      return;
+    }
+
+    if (kind === "policy_block") {
+      this.callbacks.onPolicyBlock?.({
+        code: String(msg.code ?? "POLICY_BLOCKED"),
+        reason: String(msg.reason ?? "Blocked by Policy Gateway"),
+        snapshot: msg.snapshot as BackendBatchSnapshot | undefined,
+      });
+      return;
+    }
+
+    if (kind === "telemetry_update") {
+      const telemetry = msg.telemetry as BackendTelemetry | undefined;
+      if (telemetry) {
+        this.callbacks.onTelemetryUpdate?.(telemetry);
+      }
       return;
     }
 

@@ -16,7 +16,9 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from app.agent import root_agent
+from app.agent.policy_gateway import _summarize_trace
 from app.config import settings
+from app.services.session_hub import session_hub
 
 logger = logging.getLogger("vak_gmp.ws_live")
 
@@ -41,35 +43,12 @@ def _format_tool_label(name: str, args: dict[str, Any]) -> str:
     return f"{name}({', '.join(parts)})"
 
 
-def _summarize_tool_result(tool_name: str, response: dict[str, Any]) -> tuple[str, str]:
-    """Build concise HUD status ('OK' | 'WARNING') and one-line summary for tool_result."""
-    if tool_name == "verify_lot_inventory":
-        lot_status = str(response.get("status", "UNKNOWN"))
-        if lot_status == "QUARANTINED":
-            reason = response.get("block_reason") or response.get("expiry_date") or "HOLD"
-            return "WARNING", f"STATUS: QUARANTINED ({reason})"
-        if not response.get("found", True) or lot_status == "NOT_FOUND":
-            return "WARNING", f"LOT {response.get('lot_id', '?')} NOT FOUND"
-        return (
-            "OK",
-            f"STATUS: {lot_status} · EXP {response.get('expiry_date')} · {response.get('qc_cert_ref')}",
-        )
-
-    if tool_name == "check_cleanroom_telemetry":
-        dp = float(response.get("diff_pressure_pa", 0.0))
-        min_pa = float(response.get("min_limit_pa", 15.0))
-        in_spec = bool(response.get("in_spec", dp >= min_pa))
-        status = "OK" if in_spec else "WARNING"
-        return status, f"DIFF PRESSURE: {dp:.1f} PA (MIN {min_pa:.1f} PA)"
-
-    return "OK", json.dumps(response)[:140]
-
-
 @router.websocket("/ws/live/{session_id}")
 async def live_websocket_endpoint(
     websocket: WebSocket,
     session_id: str,
     user_id: str = Query(default="operator-01"),
+    batch_id: str = Query(default="B-409"),
 ) -> None:
     """Bidirectional WebSocket bridging 16kHz PCM16 audio + 1FPS JPEG frames to ADK run_live."""
     await websocket.accept()
@@ -87,6 +66,12 @@ async def live_websocket_endpoint(
         )
 
     live_request_queue = LiveRequestQueue()
+    await session_hub.register(
+        batch_id=batch_id,
+        session_id=session_id,
+        websocket=websocket,
+        live_request_queue=live_request_queue,
+    )
 
     run_config_kwargs: dict[str, Any] = {
         "streaming_mode": StreamingMode.BIDI,
@@ -117,6 +102,7 @@ async def live_websocket_endpoint(
     }
     tool_starts: dict[str, float] = {}
     tool_labels: dict[str, str] = {}
+    tool_args: dict[str, dict[str, Any]] = {}
 
     async def safe_send_json(payload: dict[str, Any]) -> None:
         try:
@@ -313,6 +299,7 @@ async def live_websocket_endpoint(
                     tool_label = _format_tool_label(call.name or "tool", call_args)
                     tool_starts[call_id] = time.perf_counter()
                     tool_labels[call_id] = tool_label
+                    tool_args[call_id] = call_args
                     await safe_send_json(
                         {
                             "type": "tool_call",
@@ -327,9 +314,12 @@ async def live_websocket_endpoint(
                     resp_id = resp.id or f"tool-{int(time.time() * 1000)}"
                     started = tool_starts.pop(resp_id, time.perf_counter())
                     tool_label = tool_labels.pop(resp_id, resp.name or "tool")
+                    saved_args = tool_args.pop(resp_id, {})
                     duration_ms = max(1, int((time.perf_counter() - started) * 1000))
                     raw_result = dict(resp.response or {})
-                    status, summary = _summarize_tool_result(resp.name or "", raw_result)
+                    status, summary, policy_tag, superseded_rejected = _summarize_trace(
+                        resp.name or "", saved_args, raw_result
+                    )
                     turn_state["last_tool_result_perf"] = time.perf_counter()
                     turn_state["first_audio_sent"] = False
                     await safe_send_json(
@@ -340,6 +330,8 @@ async def live_websocket_endpoint(
                             "durationMs": duration_ms,
                             "status": status,
                             "resultSummary": summary,
+                            "policyTag": policy_tag,
+                            "supersededRejected": superseded_rejected,
                             "rawResult": raw_result,
                             "timestamp": _now_hms(),
                         }
@@ -434,6 +426,7 @@ async def live_websocket_endpoint(
         for task in done:
             _ = task.exception() if not task.cancelled() else None
     finally:
+        await session_hub.unregister(batch_id=batch_id, session_id=session_id)
         live_request_queue.close()
         try:
             await websocket.close()

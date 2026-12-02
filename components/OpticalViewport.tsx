@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, VideoOff } from "lucide-react";
 import {
   CleanroomSceneCanvas,
@@ -27,6 +27,14 @@ const QUICK_SCENES: Array<{ id: CameraSceneId; label: string }> = [
   { id: "bin-m112", label: "M-112" },
 ];
 
+const SCENE_VIDEO_MAP: Record<CameraSceneId, string> = {
+  "drum-p882": "/cleanroom/clip1_p882.mp4",
+  "scale-1240": "/cleanroom/clip2_scale_1240.mp4",
+  "bin-m104": "/cleanroom/clip3_m104_12pa.mp4",
+  "pressure-12pa": "/cleanroom/clip3_m104_12pa.mp4",
+  "bin-m112": "/cleanroom/clip4_m112_045kg.mp4",
+};
+
 export function OpticalViewport({
   activeScene,
   useWebcam,
@@ -39,16 +47,33 @@ export function OpticalViewport({
 }: OpticalViewportProps) {
   const sceneCanvasRef = useRef<CleanroomSceneCanvasHandle | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const clipVideoRef = useRef<HTMLVideoElement | null>(null);
   const hiddenCaptureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [frameTick, setFrameTick] = useState(telemetry.fpsCount);
   const [shutterBlink, setShutterBlink] = useState(true);
   const [webcamError, setWebcamError] = useState<string | null>(null);
+  const [clipError, setClipError] = useState(false);
 
-  // Register frame capture callback for QA Deviation thumbnails
+  const clipSrc = SCENE_VIDEO_MAP[activeScene];
+
   useEffect(() => {
-    if (!onFrameCaptureReady) return;
-    onFrameCaptureReady(() => {
-      if (useWebcam && videoRef.current && videoRef.current.readyState >= 2) {
+    setClipError(false);
+    if (!useWebcam && clipVideoRef.current) {
+      clipVideoRef.current.currentTime = 0;
+      void clipVideoRef.current.play().catch(() => {});
+    }
+  }, [clipSrc, useWebcam]);
+
+  const captureActiveFrame = useCallback(
+    (quality: number): string | undefined => {
+      const activeVideo =
+        useWebcam && !webcamError
+          ? videoRef.current
+          : !useWebcam && !clipError
+          ? clipVideoRef.current
+          : null;
+
+      if (activeVideo && activeVideo.readyState >= 2 && activeVideo.videoWidth > 0) {
         const c =
           hiddenCaptureCanvasRef.current ?? document.createElement("canvas");
         hiddenCaptureCanvasRef.current = c;
@@ -56,13 +81,20 @@ export function OpticalViewport({
         c.height = 360;
         const ctx = c.getContext("2d");
         if (ctx) {
-          ctx.drawImage(videoRef.current, 0, 0, 640, 360);
-          return c.toDataURL("image/jpeg", 0.8);
+          ctx.drawImage(activeVideo, 0, 0, 640, 360);
+          return c.toDataURL("image/jpeg", quality);
         }
       }
       return sceneCanvasRef.current?.captureJpegDataUrl();
-    });
-  }, [onFrameCaptureReady, useWebcam]);
+    },
+    [clipError, useWebcam, webcamError]
+  );
+
+  // Register frame capture callback for QA Deviation thumbnails
+  useEffect(() => {
+    if (!onFrameCaptureReady) return;
+    onFrameCaptureReady(() => captureActiveFrame(0.8));
+  }, [captureActiveFrame, onFrameCaptureReady]);
 
   // 1FPS Optical Heartbeat & Live JPEG frame transmission
   useEffect(() => {
@@ -72,26 +104,13 @@ export function OpticalViewport({
       window.setTimeout(() => setShutterBlink(true), 180);
 
       if (onSendLiveFrame) {
-        if (useWebcam && videoRef.current && videoRef.current.readyState >= 2) {
-          const c =
-            hiddenCaptureCanvasRef.current ?? document.createElement("canvas");
-          hiddenCaptureCanvasRef.current = c;
-          c.width = 640;
-          c.height = 360;
-          const ctx = c.getContext("2d");
-          if (ctx) {
-            ctx.drawImage(videoRef.current, 0, 0, 640, 360);
-            onSendLiveFrame(c.toDataURL("image/jpeg", 0.72));
-          }
-        } else {
-          const dataUrl = sceneCanvasRef.current?.captureJpegDataUrl();
-          if (dataUrl) onSendLiveFrame(dataUrl);
-        }
+        const dataUrl = captureActiveFrame(0.72);
+        if (dataUrl) onSendLiveFrame(dataUrl);
       }
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [onSendLiveFrame, useWebcam]);
+  }, [captureActiveFrame, onSendLiveFrame]);
 
   // Manage live getUserMedia webcam feed when toggled on
   useEffect(() => {
@@ -145,6 +164,19 @@ export function OpticalViewport({
             autoPlay
             playsInline
             muted
+            className="w-full h-full object-cover"
+          />
+        ) : !clipError ? (
+          <video
+            key={clipSrc}
+            ref={clipVideoRef}
+            src={clipSrc}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="auto"
+            onError={() => setClipError(true)}
             className="w-full h-full object-cover"
           />
         ) : (
