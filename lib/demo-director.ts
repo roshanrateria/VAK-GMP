@@ -133,6 +133,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     steps: initialSteps,
     stagedReadback: null,
     cvTags: SCENE_CV_PRESETS["drum-p882"],
+    liveDetections: [],
     transcript: [
       {
         id: "tr-init-1",

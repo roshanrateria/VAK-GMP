@@ -34,6 +34,7 @@ presentation/audit_slides/
 
 # Heavy generated / external media binaries (kept locally; regenerable via scripts)
 cam.mp4
+new_demo.mp4
 demo/day2_test_audio/
 demo/raw_e2e/
 demo/day2_live_e2e_test.mp4

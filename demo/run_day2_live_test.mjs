@@ -308,6 +308,7 @@ async function main() {
     // === ACT 3: Human-in-the-Loop QA Clearance ===
     console.log("Act 3: QA Authorize Lot Swap -> M-112");
     await page.waitForTimeout(1500);
+    await page.locator('[data-studio-target="qa-pin-input"]').fill("4029");
     await page.locator('[data-studio-target="authorize-swap-btn"]').click();
     await page.waitForFunction(
       () => window.__vakE2e?.getState()?.deviation?.status === "AUTHORIZED_CLEARED",

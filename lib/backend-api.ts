@@ -9,9 +9,63 @@ import {
   WorkspaceState,
 } from "@/lib/types";
 
-const BACKEND_HTTP_BASE = (
+const DEFAULT_BACKEND_HTTP_BASE = (
   process.env.NEXT_PUBLIC_BACKEND_HTTP_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
+
+const DEFAULT_BACKEND_WS_BASE = (
+  process.env.NEXT_PUBLIC_BACKEND_WS_URL || "ws://127.0.0.1:8000/ws/live"
+).replace(/\/+$/, "");
+
+export interface RuntimeConfig {
+  httpUrl: string;
+  wsUrl: string;
+}
+
+let cachedRuntimeConfig: RuntimeConfig | null = null;
+let runtimeConfigPromise: Promise<RuntimeConfig> | null = null;
+
+export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
+  if (cachedRuntimeConfig) return cachedRuntimeConfig;
+  if (typeof window === "undefined") {
+    return {
+      httpUrl: DEFAULT_BACKEND_HTTP_BASE,
+      wsUrl: DEFAULT_BACKEND_WS_BASE,
+    };
+  }
+  if (!runtimeConfigPromise) {
+    runtimeConfigPromise = fetch("/api/runtime-config", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("runtime-config fetch failed");
+        const data = (await res.json()) as Partial<RuntimeConfig>;
+        const resolved: RuntimeConfig = {
+          httpUrl: String(data.httpUrl || DEFAULT_BACKEND_HTTP_BASE).replace(
+            /\/+$/,
+            ""
+          ),
+          wsUrl: String(data.wsUrl || DEFAULT_BACKEND_WS_BASE).replace(
+            /\/+$/,
+            ""
+          ),
+        };
+        cachedRuntimeConfig = resolved;
+        return resolved;
+      })
+      .catch(() => {
+        const fallback: RuntimeConfig = {
+          httpUrl: DEFAULT_BACKEND_HTTP_BASE,
+          wsUrl: DEFAULT_BACKEND_WS_BASE,
+        };
+        cachedRuntimeConfig = fallback;
+        return fallback;
+      });
+  }
+  return runtimeConfigPromise;
+}
+
+export function getBackendHttpBase(): string {
+  return cachedRuntimeConfig?.httpUrl ?? DEFAULT_BACKEND_HTTP_BASE;
+}
 
 export interface BackendEbmrEntry {
   id: string;
@@ -106,7 +160,8 @@ export interface AuthorizeDeviationBody {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BACKEND_HTTP_BASE}${path}`, {
+  const { httpUrl } = await loadRuntimeConfig();
+  const res = await fetch(`${httpUrl}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -203,7 +258,7 @@ export async function simulateBatchTamper(
 }
 
 export function getAuditExportUrl(batchId = "B-409"): string {
-  return `${BACKEND_HTTP_BASE}/api/batches/${encodeURIComponent(batchId)}/audit-export`;
+  return `${getBackendHttpBase()}/api/batches/${encodeURIComponent(batchId)}/audit-export`;
 }
 
 export async function verifyDeviationSignature(deviationId: string): Promise<{

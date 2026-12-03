@@ -1,5 +1,7 @@
 """Deterministic Day 3 tests for Part 11 Ed25519 Dual-Witness, Tamper Check, SOP Index & Benchmarks."""
 
+import asyncio
+import os
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -20,12 +22,15 @@ from app.agent.policy_gateway import (  # noqa: E402
 from app.agent.tools import (  # noqa: E402
     commit_ebmr_entry,
     query_gmp_sop,
+    serialize_batch_snapshot,
     stage_ebmr_entry,
 )
+from app.config import settings  # noqa: E402
 from app.db.database import configure_database, db_session, dispose_database  # noqa: E402
 from app.db.models import EbmrEntry  # noqa: E402
 from app.db.seed import reset_demo_batch  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.vision_grounder import normalize_vision_detections  # noqa: E402
 
 
 class _StubTool:
@@ -203,13 +208,34 @@ async def test_benchmarks_endpoint_returns_populated_stats():
 
 
 @pytest.mark.asyncio
-async def test_sop_retriever_returns_active_rev4_and_rejects_rev3():
+async def test_sop_retriever_returns_active_rev4_and_rejects_rev3(monkeypatch):
+    monkeypatch.setattr(settings, "vertex_datastore_id", "")
     res = await query_gmp_sop("Cleanroom Grade B differential pressure limit 12 Pascal")
     assert res["source"] == "local_sop_index"
     assert res["sop_id"] == "SOP-CLN-204"
     assert res["revision"] == "Rev.4"
     assert float(res["min_diff_pressure_pa"]) == 15.0
     assert "OBSOLETE_REJECTED" in res["superseded_rejected"]
+
+
+@pytest.mark.asyncio
+async def test_vertex_ai_search_live_when_configured():
+    if not (settings.vertex_datastore_id.strip() and settings.google_cloud_project.strip()):
+        pytest.skip("VERTEX_DATASTORE_ID not configured")
+
+    res = await query_gmp_sop("Cleanroom Grade B differential pressure limit 12 Pascal")
+    assert res["sop_id"] == "SOP-CLN-204"
+    assert res["revision"] == "Rev.4"
+    assert float(res["min_diff_pressure_pa"]) == 15.0
+    assert "OBSOLETE_REJECTED" in res["superseded_rejected"]
+
+    if res["source"] == "vertex_ai_search":
+        assert res.get("document_uri", "").startswith("gs://")
+        assert res["rule_summary"] != "Active GMP standard retrieved from Vertex AI Search."
+    else:
+        assert res["source"] == "local_sop_index"
+        if os.environ.get("REQUIRE_LIVE_VERTEX") == "1":
+            pytest.fail("REQUIRE_LIVE_VERTEX=1 but Vertex AI Search fell back to local_sop_index")
 
 
 @pytest.mark.asyncio
@@ -240,3 +266,93 @@ async def test_m104_qa_hold_targets_step_03_even_when_step_02_active():
     step3 = next(e for e in entries if e.step_no == 3)
     assert step2.status == "ACTIVE"
     assert step3.status == "QA_HOLD"
+
+
+def test_vision_grounder_clamps_coordinates_and_classifies_violations():
+    raw = [
+        {
+            "id": "lot-m104",
+            "label": "LOT: M-104",
+            "sublabel": "QUARANTINED",
+            "status": "ok",  # intentionally wrong; normalizer must override to violation
+            "box_2d": [-25, 495, 725, 1140],
+        },
+        {
+            "id": "hvac-low",
+            "label": "DIFF PRESSURE",
+            "sublabel": "12.0 Pa",
+            "status": "info",
+            "box_2d": [45, 550, 225, 720],
+        },
+        {
+            "id": "hvac-ok",
+            "label": "DIFF PRESSURE",
+            "sublabel": "16.4 Pa",
+            "status": "ok",
+            "box_2d": [45, 550, 225, 720],
+        },
+        {
+            "id": "lot-m112",
+            "label": "LOT: M-112 RELEASED",
+            "sublabel": "0.45 kg",
+            "status": "ok",
+            "box_2d": [320, 505, 695, 770],
+        },
+        {
+            "id": "bad-box",
+            "label": "DEGENERATE",
+            "box_2d": [500, 500, 400, 500],
+        },
+    ]
+
+    normalized = normalize_vision_detections(raw)
+    assert len(normalized) == 4
+    assert normalized[0]["box_2d"] == [0, 495, 725, 1000]
+    assert normalized[0]["status"] == "violation"
+    assert normalized[1]["status"] == "violation"
+    assert normalized[2]["status"] == "ok"
+    assert normalized[3]["status"] == "ok"
+    assert normalized[3]["box_2d"] == [320, 505, 695, 770]
+
+
+@pytest.mark.asyncio
+async def test_parallel_stage_and_commit_preserves_valid_sha256_chain():
+    await stage_ebmr_entry(
+        batch_id="B-409",
+        step_no=2,
+        material_lot="P-882",
+        net_weight_kg=12.40,
+        spoken_summary="Lot P-882, 12.40 kg confirm karein.",
+    )
+    await commit_ebmr_entry(
+        staged_entry_id="B-409-step-02",
+        operator_confirmed_readback=True,
+        operator_id="OP-108",
+    )
+
+    # Worst-case parallel invocation: commit_ebmr_entry starts before sibling stage_ebmr_entry
+    await asyncio.gather(
+        commit_ebmr_entry(
+            staged_entry_id="B-409-step-03",
+            operator_confirmed_readback=True,
+            operator_id="OP-108",
+        ),
+        stage_ebmr_entry(
+            batch_id="B-409",
+            step_no=3,
+            material_lot="M-112",
+            net_weight_kg=0.45,
+            spoken_summary="M-112 confirm",
+        ),
+    )
+
+    snapshot = await serialize_batch_snapshot("B-409")
+    assert snapshot is not None
+    assert snapshot["chain_valid"] is True
+    assert snapshot["verified_steps"] == 3
+    assert snapshot["batch"]["status"] == "IN_PROGRESS"
+    step3 = next(e for e in snapshot["ebmr_entries"] if e["step_no"] == 3)
+    assert step3["status"] == "VERIFIED"
+    assert step3["lot_id"] == "M-112"
+    assert step3["net_weight_kg"] == 0.45
+    assert step3["sha256_hash"]

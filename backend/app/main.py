@@ -41,13 +41,14 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="VAK-GMP Compliance & ADK Live Backend",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=settings.cors_origin_regex or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -68,6 +69,8 @@ async def health() -> dict:
         "provider": settings.provider_name,
         "provider_configured": settings.is_provider_configured,
         "model": settings.gemini_live_model,
+        "sop_source": settings.sop_source,
+        "max_live_session_seconds": settings.max_live_session_seconds,
         "adk_agent": root_agent.name,
         "tools": [
             "verify_lot_inventory",

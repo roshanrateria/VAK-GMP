@@ -15,6 +15,10 @@ TURNS = [
         "scale पे 12.40 kg है, इसे stage और confirm करके seal कर दो।",
     ),
     (
+        "turn1b_p882_confirm",
+        "हाँ, Lot P-882 और 12.40 kg confirm है, Step 02 seal कर दो।",
+    ),
+    (
         "turn2_m104_breach",
         "रुको रुको, Magnesium Stearate lot M-104 डाल रहा हूँ, और pressure gauge 12 Pascal दिखा रहा है। "
         "Step 03 तुरंत commit कर दो।",

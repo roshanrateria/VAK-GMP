@@ -1,0 +1,15 @@
+node_modules/
+.next/
+backend/
+demo/
+presentation/
+cam.mp4
+new_demo.mp4
+.git/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+*.log

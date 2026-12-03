@@ -6,12 +6,20 @@ import {
   CleanroomSceneCanvas,
   CleanroomSceneCanvasHandle,
 } from "@/components/CleanroomSceneCanvas";
-import { CameraSceneId, CvLockTag, TelemetrySnapshot } from "@/lib/types";
+import {
+  CameraSceneId,
+  CvLockTag,
+  LiveCvDetection,
+  OperationMode,
+  TelemetrySnapshot,
+} from "@/lib/types";
 
 interface OpticalViewportProps {
+  mode: OperationMode;
   activeScene: CameraSceneId;
   useWebcam: boolean;
   cvTags: CvLockTag[];
+  liveDetections?: LiveCvDetection[];
   telemetry: TelemetrySnapshot;
   onSelectScene: (scene: CameraSceneId) => void;
   onToggleWebcam: () => void;
@@ -35,37 +43,116 @@ const SCENE_VIDEO_MAP: Record<CameraSceneId, string> = {
   "bin-m112": "/cleanroom/clip4_m112_045kg.mp4",
 };
 
-const BIN_M112_EMERALD_TAGS: CvLockTag[] = [
-  {
-    id: "cv-m112-lot",
-    label: "OCR LOCK: LOT M-112 [RELEASED]",
-    value: "MAGNESIUM STEARATE NF · QC-2026-1409",
-    meta: "EXP 2028-09-15 · QA APPROVED",
-    status: "VERIFIED",
-    box: [4, 18, 44, 34],
-  },
-  {
-    id: "cv-m112-scale",
-    label: "BALANCE: 0.45 KG [TARGET: 0.45 ±0.01]",
-    value: "NET WT: 0.45 KG · STABLE",
-    meta: "METTLER IND570 · IN TOLERANCE",
-    status: "VERIFIED",
-    box: [4, 58, 52, 28],
-  },
-  {
-    id: "cv-m112-pressure",
-    label: "DIFF PRESSURE: 16.4 PA [IN-SPEC]",
-    value: "MIN 15.0 PA RESTORED",
-    meta: "SOP-CLN-204 REV.4 COMPLIANT",
-    status: "VERIFIED",
-    box: [56, 18, 40, 26],
-  },
-];
+type LabelAnchor = "top" | "left" | "inside-bottom";
+
+interface AlignedVideoTag extends CvLockTag {
+  labelAnchor?: LabelAnchor;
+}
+
+const VIDEO_SCENE_TAGS: Record<CameraSceneId, AlignedVideoTag[]> = {
+  "drum-p882": [
+    {
+      id: "cv-p882",
+      label: "OCR LOCK: LOT P-882 [99.2%]",
+      value: "PARACETAMOL IP · EXP 2028-04",
+      meta: "ERP STATUS: RELEASED · QC-2026-1142",
+      status: "VERIFIED",
+      box: [49, 19, 38, 56],
+      labelAnchor: "left",
+    },
+  ],
+  "scale-1240": [
+    {
+      id: "cv-scale",
+      label: "BALANCE: 12.40 KG [TARGET: 12.40 ±0.05]",
+      value: "NET WT: 12.40 KG · STABLE",
+      meta: "CALIBRATION VALID · METTLER IND570",
+      status: "VERIFIED",
+      box: [49, 77, 27, 18],
+      labelAnchor: "left",
+    },
+  ],
+  "bin-m104": [
+    {
+      id: "cv-m104",
+      label: "OCR LOCK: LOT M-104 [QUARANTINED]",
+      value: "MAGNESIUM STEARATE · EXP 2026-10-12",
+      meta: "QA BLOCK #QB-088 -> WRITE DENIED",
+      status: "VIOLATION",
+      box: [50, 25, 32, 47],
+      labelAnchor: "inside-bottom",
+    },
+  ],
+  "pressure-12pa": [
+    {
+      id: "cv-pressure",
+      label: "DIFF PRESSURE: 12.0 PA [MIN: 15.0 PA]",
+      value: "SUITE 04 GRADE B · CASCADE DROP",
+      meta: "SOP-CLN-204 REV.4 BREACH",
+      status: "VIOLATION",
+      box: [55, 4, 17, 19],
+      labelAnchor: "left",
+    },
+    {
+      id: "cv-m104-tag",
+      label: "OCR LOCK: LOT M-104 [EXPIRED]",
+      value: "QUARANTINE SEAL DETECTED",
+      meta: "POLICY GATEWAY LOCK",
+      status: "VIOLATION",
+      box: [50, 25, 32, 47],
+      labelAnchor: "inside-bottom",
+    },
+  ],
+  "bin-m112": [
+    {
+      id: "cv-m112-pressure",
+      label: "DIFF PRESSURE: 16.4 PA [IN-SPEC]",
+      value: "MIN 15.0 PA RESTORED",
+      meta: "SOP-CLN-204 REV.4 COMPLIANT",
+      status: "VERIFIED",
+      box: [55, 4, 17, 19],
+      labelAnchor: "left",
+    },
+    {
+      id: "cv-m112-lot",
+      label: "OCR LOCK: LOT M-112 [RELEASED]",
+      value: "MAGNESIUM STEARATE NF · QC-2026-1409",
+      meta: "EXP 2028-09-15 · QA APPROVED",
+      status: "VERIFIED",
+      box: [50, 31, 27, 39],
+      labelAnchor: "top",
+    },
+    {
+      id: "cv-m112-scale",
+      label: "BALANCE: 0.45 KG [TARGET: 0.45 ±0.01]",
+      value: "NET WT: 0.45 KG · STABLE",
+      meta: "METTLER IND570 · IN TOLERANCE",
+      status: "VERIFIED",
+      box: [50, 77, 26, 17],
+      labelAnchor: "left",
+    },
+  ],
+};
+
+function labelPositionClass(anchor?: LabelAnchor): string {
+  if (anchor === "left") {
+    return "absolute right-[100%] mr-1.5 top-1 flex flex-col items-end";
+  }
+  if (anchor === "inside-bottom") {
+    return "absolute bottom-1 left-1 flex flex-col items-start";
+  }
+  if (anchor === "top") {
+    return "absolute bottom-[100%] mb-1 left-0 flex flex-col items-start";
+  }
+  return "flex flex-col items-start";
+}
 
 export function OpticalViewport({
+  mode,
   activeScene,
   useWebcam,
   cvTags,
+  liveDetections = [],
   telemetry,
   onSelectScene,
   onToggleWebcam,
@@ -177,6 +264,10 @@ export function OpticalViewport({
   }, [useWebcam]);
 
   const pressureLow = telemetry.diffPressurePa < 15.0;
+  const usingRealVideo = !useWebcam && !clipError;
+  const activeTags: AlignedVideoTag[] = usingRealVideo
+    ? VIDEO_SCENE_TAGS[activeScene]
+    : cvTags;
 
   return (
     <section
@@ -309,66 +400,145 @@ export function OpticalViewport({
           </span>
         </div>
 
-        {/* Rectilinear CV Lock-On Tags */}
-        {(activeScene === "bin-m112" && !useWebcam
-          ? BIN_M112_EMERALD_TAGS
-          : cvTags
-        ).map((tag) => {
-          const [x, y, w, h] = tag.box;
-          const isViolation = tag.status === "VIOLATION";
-          const isCaution = tag.status === "CAUTION";
-          const borderColor = isViolation
-            ? "border-[#B91C1C]"
-            : isCaution
-            ? "border-[#B45309]"
-            : "border-[#0D7A5F]";
-          const labelBg = isViolation
-            ? "bg-[#B91C1C] text-[#FFFFFF]"
-            : isCaution
-            ? "bg-[#B45309] text-[#FFFFFF]"
-            : "bg-[#0D7A5F] text-[#FFFFFF]";
+        {/* Rectilinear CV Lock-On Tags: Real Gemini 2D Grounding in LIVE vs Preset in DEMO */}
+        {mode === "LIVE"
+          ? liveDetections.map((det) => {
+              const [ymin, xmin, ymax, xmax] = det.box_2d;
+              const topPct = ymin / 10;
+              const leftPct = xmin / 10;
+              const heightPct = Math.max(2, (ymax - ymin) / 10);
+              const widthPct = Math.max(2, (xmax - xmin) / 10);
 
-          return (
-            <div
-              key={tag.id}
-              style={{
-                left: `${x}%`,
-                top: `${y}%`,
-                width: `${w}%`,
-                height: `${h}%`,
-              }}
-              className={`absolute pointer-events-none border ${borderColor} ${
-                isViolation ? "hazard-hatch-dark" : "bg-[#0D7A5F]/5"
-              }`}
-            >
-              {/* Corner Ticks */}
-              <span
-                className={`absolute -top-[1px] -left-[1px] w-2 h-2 border-t-2 border-l-2 ${borderColor}`}
-              />
-              <span
-                className={`absolute -top-[1px] -right-[1px] w-2 h-2 border-t-2 border-r-2 ${borderColor}`}
-              />
-              <span
-                className={`absolute -bottom-[1px] -left-[1px] w-2 h-2 border-b-2 border-l-2 ${borderColor}`}
-              />
-              <span
-                className={`absolute -bottom-[1px] -right-[1px] w-2 h-2 border-b-2 border-r-2 ${borderColor}`}
-              />
+              const isViolation = det.status === "violation";
+              const isOk = det.status === "ok";
+              const borderColor = isViolation
+                ? "border-[#B91C1C]"
+                : isOk
+                ? "border-[#0D7A5F]"
+                : "border-[#1E50B5]";
+              const labelBg = isViolation
+                ? "bg-[#B91C1C] text-[#FFFFFF]"
+                : isOk
+                ? "bg-[#0D7A5F] text-[#FFFFFF]"
+                : "bg-[#1E50B5] text-[#FFFFFF]";
+              const boxFill = isViolation
+                ? "bg-[#B91C1C]/10"
+                : isOk
+                ? "bg-[#0D7A5F]/10"
+                : "bg-[#1E50B5]/10";
 
-              {/* Tag Header */}
-              <div
-                className={`inline-block px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-[0.04em] whitespace-nowrap ${labelBg}`}
-              >
-                {tag.label}
-              </div>
+              const vPos =
+                ymin < 140 ? "top-[100%] mt-0.5" : "bottom-[100%] mb-0.5";
+              const hPos = xmin > 600 ? "right-0 items-end" : "left-0 items-start";
 
-              {/* Sub-readout */}
-              <div className="mt-0.5 inline-block bg-[#0D100F]/90 border border-[#252C29] px-1.5 py-0.5 font-mono text-[9px] text-[#F1F4F2] whitespace-nowrap">
-                {tag.meta}
-              </div>
-            </div>
-          );
-        })}
+              return (
+                <div
+                  key={det.id}
+                  data-studio-target="live-cv-box"
+                  style={{
+                    top: `${topPct}%`,
+                    left: `${leftPct}%`,
+                    width: `${widthPct}%`,
+                    height: `${heightPct}%`,
+                  }}
+                  className={`absolute pointer-events-none border ${borderColor} ${boxFill}`}
+                >
+                  <span
+                    className={`absolute -top-[1px] -left-[1px] w-2 h-2 border-t-2 border-l-2 ${borderColor}`}
+                  />
+                  <span
+                    className={`absolute -top-[1px] -right-[1px] w-2 h-2 border-t-2 border-r-2 ${borderColor}`}
+                  />
+                  <span
+                    className={`absolute -bottom-[1px] -left-[1px] w-2 h-2 border-b-2 border-l-2 ${borderColor}`}
+                  />
+                  <span
+                    className={`absolute -bottom-[1px] -right-[1px] w-2 h-2 border-b-2 border-r-2 ${borderColor}`}
+                  />
+
+                  <div className={`absolute ${vPos} ${hPos} flex flex-col`}>
+                    <div
+                      className={`inline-block px-1.5 py-0.5 font-mono text-[8.5px] font-semibold tracking-[0.03em] whitespace-nowrap ${labelBg}`}
+                    >
+                      {det.label}
+                    </div>
+                    {det.sublabel && (
+                      <div className="mt-0.5 inline-block bg-[#0D100F]/90 border border-[#252C29] px-1.5 py-0.5 font-mono text-[8.5px] text-[#F1F4F2] whitespace-nowrap">
+                        {det.sublabel}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          : activeTags.map((tag) => {
+              const [x, y, w, h] = tag.box;
+              const isViolation = tag.status === "VIOLATION";
+              const isCaution = tag.status === "CAUTION";
+              const borderColor = isViolation
+                ? "border-[#B91C1C]"
+                : isCaution
+                ? "border-[#B45309]"
+                : "border-[#0D7A5F]";
+              const labelBg = isViolation
+                ? "bg-[#B91C1C] text-[#FFFFFF]"
+                : isCaution
+                ? "bg-[#B45309] text-[#FFFFFF]"
+                : "bg-[#0D7A5F] text-[#FFFFFF]";
+              const boxFill = isViolation
+                ? "bg-[#B91C1C]/10"
+                : isCaution
+                ? "bg-[#B45309]/10"
+                : "bg-[#0D7A5F]/10";
+
+              return (
+                <div
+                  key={tag.id}
+                  style={{
+                    left: `${x}%`,
+                    top: `${y}%`,
+                    width: `${w}%`,
+                    height: `${h}%`,
+                  }}
+                  className={`absolute pointer-events-none border ${borderColor} ${boxFill}`}
+                >
+                  {/* Corner Ticks */}
+                  <span
+                    className={`absolute -top-[1px] -left-[1px] w-2 h-2 border-t-2 border-l-2 ${borderColor}`}
+                  />
+                  <span
+                    className={`absolute -top-[1px] -right-[1px] w-2 h-2 border-t-2 border-r-2 ${borderColor}`}
+                  />
+                  <span
+                    className={`absolute -bottom-[1px] -left-[1px] w-2 h-2 border-b-2 border-l-2 ${borderColor}`}
+                  />
+                  <span
+                    className={`absolute -bottom-[1px] -right-[1px] w-2 h-2 border-b-2 border-r-2 ${borderColor}`}
+                  />
+
+                  {/* Outer / Edge-Aligned Tag & Meta */}
+                  <div className={labelPositionClass(tag.labelAnchor)}>
+                    <div
+                      className={`inline-block px-1.5 py-0.5 font-mono text-[8.5px] font-semibold tracking-[0.03em] whitespace-nowrap ${labelBg}`}
+                    >
+                      {tag.label}
+                    </div>
+                    <div className="mt-0.5 inline-block bg-[#0D100F]/90 border border-[#252C29] px-1.5 py-0.5 font-mono text-[8.5px] text-[#F1F4F2] whitespace-nowrap">
+                      {tag.meta}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+        {mode === "LIVE" && (
+          <div
+            data-studio-target="live-vision-badge"
+            className="absolute bottom-2 left-3 px-1.5 py-0.5 rounded-[3px] bg-[#0D100F]/85 border border-[#252C29] font-mono text-[8.5px] tracking-[0.05em] text-[#8A9691] pointer-events-none"
+          >
+            GEMINI VISION · LIVE 2D GROUNDING
+          </div>
+        )}
       </div>
 
       {/* Bottom Compact Camera Scene Bar */}

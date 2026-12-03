@@ -14,6 +14,7 @@ import {
   fetchBatchSnapshot,
   fetchBenchmarks,
   getAuditExportUrl,
+  loadRuntimeConfig,
   mapSnapshotToWorkspacePatch,
   overrideScadaPressure,
   resetBatch,
@@ -29,6 +30,7 @@ import { GeminiLiveClient } from "@/lib/gemini-live";
 import {
   BenchmarksResponse,
   CameraSceneId,
+  LiveCvDetection,
   OperationMode,
   WorkspaceState,
 } from "@/lib/types";
@@ -97,6 +99,7 @@ export function VakGmpWorkspace() {
         setState((prev) => ({
           ...prev,
           liveConnected: connected,
+          liveDetections: connected ? prev.liveDetections : [],
           acousticState: connected
             ? prev.micActive
               ? "LISTENING"
@@ -295,6 +298,11 @@ export function VakGmpWorkspace() {
           },
         }));
       },
+      onCvDetections: (detections: LiveCvDetection[]) => {
+        setState((prev) =>
+          prev.mode === "LIVE" ? { ...prev, liveDetections: detections } : prev
+        );
+      },
       onError: (message) => {
         setState((prev) => ({
           ...prev,
@@ -316,8 +324,9 @@ export function VakGmpWorkspace() {
     });
   }
 
-  // Cleanup on unmount
+  // Preload runtime backend configuration and clean up on unmount
   useEffect(() => {
+    void loadRuntimeConfig();
     const engine = audioEngineRef.current;
     const live = liveClientRef.current;
     const director = directorRef.current;
@@ -361,12 +370,21 @@ export function VakGmpWorkspace() {
     if (nextMode === "DEMO") {
       activeLiveTranscriptIdRef.current = {};
       liveClientRef.current?.disconnect();
-      setState((prev) => ({ ...prev, mode: "DEMO", liveConnected: false }));
+      setState((prev) => ({
+        ...prev,
+        mode: "DEMO",
+        liveConnected: false,
+        liveDetections: [],
+      }));
       return;
     }
 
-    setState((prev) => ({ ...prev, mode: "LIVE" }));
-    liveClientRef.current?.connect(undefined, "B-409");
+    setState((prev) => ({ ...prev, mode: "LIVE", liveDetections: [] }));
+    void loadRuntimeConfig().then((cfg) => {
+      if (stateRef.current.mode === "LIVE") {
+        liveClientRef.current?.connect(cfg.wsUrl, "B-409");
+      }
+    });
     void fetchBatchSnapshot("B-409")
       .then((snapshot) => {
         setState((prev) => ({
@@ -400,6 +418,7 @@ export function VakGmpWorkspace() {
       useWebcam: false,
       activeScene: scene,
       cvTags: SCENE_CV_PRESETS[scene],
+      liveDetections: [],
       telemetry: {
         ...prev.telemetry,
         diffPressurePa: pressure,
@@ -413,7 +432,11 @@ export function VakGmpWorkspace() {
   }, []);
 
   const handleToggleWebcam = useCallback(() => {
-    setState((prev) => ({ ...prev, useWebcam: !prev.useWebcam }));
+    setState((prev) => ({
+      ...prev,
+      useWebcam: !prev.useWebcam,
+      liveDetections: [],
+    }));
   }, []);
 
   const handleSendLiveFrame = useCallback((base64Jpeg: string) => {
@@ -459,6 +482,7 @@ export function VakGmpWorkspace() {
           useWebcam: false,
           activeScene: "drum-p882",
           cvTags: SCENE_CV_PRESETS["drum-p882"],
+          liveDetections: [],
           ...mapSnapshotToWorkspacePatch(
             snapshot,
             prev,
@@ -523,6 +547,7 @@ export function VakGmpWorkspace() {
               ...prev,
               activeScene: "bin-m112",
               cvTags: SCENE_CV_PRESETS["bin-m112"],
+              liveDetections: [],
               ...mapSnapshotToWorkspacePatch(
                 snapshot,
                 prev,
@@ -727,6 +752,7 @@ export function VakGmpWorkspace() {
           stagedReadback: stateRef.current.stagedReadback,
           steps: stateRef.current.steps,
           toolTraces: stateRef.current.toolTraces,
+          liveDetections: stateRef.current.liveDetections,
           telemetry: stateRef.current.telemetry,
           transcriptCount: stateRef.current.transcript.length,
           transcript: stateRef.current.transcript,
@@ -766,9 +792,11 @@ export function VakGmpWorkspace() {
         {/* Left Pane (42%): Cleanroom Operator Floor Terminal (#0D100F) */}
         <div className="w-[42%] h-full min-h-0 flex flex-col bg-[#0D100F] border-r border-[#252C29]">
           <OpticalViewport
+            mode={state.mode}
             activeScene={state.activeScene}
             useWebcam={state.useWebcam}
             cvTags={state.cvTags}
+            liveDetections={state.liveDetections}
             telemetry={state.telemetry}
             onSelectScene={handleSelectScene}
             onToggleWebcam={handleToggleWebcam}

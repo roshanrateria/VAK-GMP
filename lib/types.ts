@@ -31,6 +31,15 @@ export interface CvLockTag {
   box: [number, number, number, number];
 }
 
+export interface LiveCvDetection {
+  id: string;
+  label: string;
+  sublabel: string;
+  status: "ok" | "violation" | "info";
+  /** Gemini 2D normalized coordinates [ymin, xmin, ymax, xmax] in 0..1000 */
+  box_2d: [number, number, number, number];
+}
+
 export interface EntityChip {
   key: string;
   value: string;
@@ -186,6 +195,7 @@ export interface WorkspaceState {
   steps: EbmrStep[];
   stagedReadback: StagedReadback | null;
   cvTags: CvLockTag[];
+  liveDetections: LiveCvDetection[];
   transcript: TranscriptEntry[];
   toolTraces: ToolTraceItem[];
   deviation: QaDeviation | null;

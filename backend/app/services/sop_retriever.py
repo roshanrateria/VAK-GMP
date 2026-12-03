@@ -1,6 +1,8 @@
 """Async SOP retriever backed by live Vertex AI Search with deterministic local SOP corpus fallback."""
 
 import asyncio
+from collections.abc import Mapping
+import html
 import logging
 from pathlib import Path
 import re
@@ -11,6 +13,8 @@ from app.config import settings
 logger = logging.getLogger("vak_gmp.sop_retriever")
 
 CORPUS_DIR = Path(__file__).resolve().parent.parent / "sop_corpus"
+_VERTEX_CLIENT: Any = None
+_VERTEX_CLIENT_LOCATION: str | None = None
 
 _LOCAL_CORPUS_INDEX: list[dict[str, Any]] = [
     {
@@ -123,17 +127,28 @@ def _is_obsolete_doc(text: str) -> bool:
     )
 
 
-def _search_vertex_sync(query: str) -> dict[str, Any] | None:
-    """Query Google Cloud Discovery Engine (Vertex AI Search) with version-pinning post-filter."""
+def _get_vertex_client(location: str) -> Any:
+    global _VERTEX_CLIENT, _VERTEX_CLIENT_LOCATION
+    if _VERTEX_CLIENT is not None and _VERTEX_CLIENT_LOCATION == location:
+        return _VERTEX_CLIENT
     from google.cloud import discoveryengine_v1 as discoveryengine
 
-    location = (settings.vertex_search_location or "global").strip()
     client_options = (
         {"api_endpoint": f"{location}-discoveryengine.googleapis.com"}
         if location != "global"
         else None
     )
-    client = discoveryengine.SearchServiceClient(client_options=client_options)
+    _VERTEX_CLIENT = discoveryengine.SearchServiceClient(client_options=client_options)
+    _VERTEX_CLIENT_LOCATION = location
+    return _VERTEX_CLIENT
+
+
+def _search_vertex_sync(query: str) -> dict[str, Any] | None:
+    """Query Google Cloud Discovery Engine (Vertex AI Search) with version-pinning post-filter."""
+    from google.cloud import discoveryengine_v1 as discoveryengine
+
+    location = (settings.vertex_search_location or "global").strip()
+    client = _get_vertex_client(location)
     serving_config = (
         f"projects/{settings.google_cloud_project.strip()}/locations/{location}"
         f"/collections/default_collection/dataStores/{settings.vertex_datastore_id.strip()}"
@@ -149,7 +164,7 @@ def _search_vertex_sync(query: str) -> dict[str, Any] | None:
             )
         ),
     )
-    response = client.search(request=request, timeout=4.0)
+    response = client.search(request=request, timeout=15.0)
 
     rejected_notes: list[str] = []
     chosen: dict[str, Any] | None = None
@@ -163,12 +178,19 @@ def _search_vertex_sync(query: str) -> dict[str, Any] | None:
             or derived.get("title")
             or doc.name.rsplit("/", 1)[-1]
         )
-        snippets = [
-            str(s.get("snippet", ""))
-            for s in (derived.get("snippets") or [])
-            if isinstance(s, dict)
-        ]
-        snippet_text = " ".join(snippets) or str(struct_data.get("summary", ""))
+        raw_snippets: list[str] = []
+        for s in derived.get("snippets") or []:
+            if isinstance(s, Mapping):
+                val = str(s.get("snippet", "")).strip()
+                if val:
+                    raw_snippets.append(val)
+        snippet_text = html.unescape(
+            re.sub(
+                r"\s+",
+                " ",
+                re.sub(r"<[^>]+>", "", " ".join(raw_snippets) or str(struct_data.get("summary", ""))),
+            )
+        ).strip()
         combined = f"{title} {snippet_text}"
 
         if _is_obsolete_doc(combined):
@@ -177,14 +199,22 @@ def _search_vertex_sync(query: str) -> dict[str, Any] | None:
 
         if chosen is None:
             sop_match = re.search(r"(SOP-[A-Z]+-\d+|MFR-B\d+)", combined, re.IGNORECASE)
-            rev_match = re.search(r"(Rev\.?\s*\d+)", combined, re.IGNORECASE)
+            sop_id = sop_match.group(1).upper() if sop_match else "SOP-CLN-204"
+            rev_match = re.search(r"Rev\.?\s*(\d+)", combined, re.IGNORECASE)
+            if rev_match:
+                revision = f"Rev.{rev_match.group(1)}"
+            elif sop_id.startswith("MFR-"):
+                revision = "Rev.6"
+            else:
+                revision = "Rev.4"
             chosen = {
                 "source": "vertex_ai_search",
                 "query": query,
-                "sop_id": sop_match.group(1).upper() if sop_match else "SOP-CLN-204",
-                "revision": rev_match.group(1) if rev_match else "Rev.4",
+                "sop_id": sop_id,
+                "revision": revision,
                 "title": title,
-                "rule_summary": re.sub(r"<[^>]+>", "", snippet_text).strip()
+                "document_uri": str(derived.get("link") or ""),
+                "rule_summary": snippet_text
                 or "Active GMP standard retrieved from Vertex AI Search.",
                 "superseded_rejected": (
                     ", ".join(rejected_notes)

@@ -3,6 +3,7 @@
 from array import array
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 import math
@@ -22,6 +23,7 @@ from app.agent.policy_gateway import _summarize_trace
 from app.config import settings
 from app.services.benchmarks import record_benchmark
 from app.services.session_hub import session_hub
+from app.services.vision_grounder import detect_cleanroom_boxes
 
 PCM_SPEECH_RMS_THRESHOLD = 450.0
 
@@ -122,6 +124,27 @@ async def live_websocket_endpoint(
     tool_starts: dict[str, float] = {}
     tool_labels: dict[str, str] = {}
     tool_args: dict[str, dict[str, Any]] = {}
+    vision_state: dict[str, Any] = {
+        "in_flight": False,
+        "last_ts": 0.0,
+        "last_sig": None,
+    }
+    vision_tasks: set[asyncio.Task[Any]] = set()
+
+    async def _run_vision_sidecar(frame_bytes: bytes) -> None:
+        try:
+            detections = await detect_cleanroom_boxes(frame_bytes)
+            await safe_send_json(
+                {
+                    "type": "cv_detections",
+                    "detections": detections,
+                    "model": settings.gemini_vision_model,
+                }
+            )
+        except Exception:
+            pass
+        finally:
+            vision_state["in_flight"] = False
 
     async def safe_send_json(payload: dict[str, Any]) -> None:
         try:
@@ -205,7 +228,7 @@ async def live_websocket_endpoint(
                             data=bytes(6400),
                         )
                     )
-                elif kind == "video":
+                elif kind in ("video", "video_frame"):
                     if not live_ready.is_set():
                         continue
                     b64 = payload.get("data", "")
@@ -220,6 +243,22 @@ async def live_websocket_endpoint(
                             data=jpeg_bytes,
                         )
                     )
+                    frame_sig = hashlib.blake2b(jpeg_bytes, digest_size=8).digest()
+                    now_mono = time.monotonic()
+                    if (
+                        not vision_state["in_flight"]
+                        and frame_sig != vision_state["last_sig"]
+                        and (
+                            vision_state["last_ts"] == 0.0
+                            or now_mono - vision_state["last_ts"] >= 2.5
+                        )
+                    ):
+                        vision_state["in_flight"] = True
+                        vision_state["last_ts"] = now_mono
+                        vision_state["last_sig"] = frame_sig
+                        vtask = asyncio.create_task(_run_vision_sidecar(jpeg_bytes))
+                        vision_tasks.add(vtask)
+                        vtask.add_done_callback(vision_tasks.discard)
                 elif kind == "text":
                     user_text = str(payload.get("text", "")).strip()
                     if not user_text:
@@ -470,12 +509,28 @@ async def live_websocket_endpoint(
         finally:
             fallback_task.cancel()
 
+    async def session_cap_task() -> None:
+        max_secs = int(settings.max_live_session_seconds or 0)
+        if max_secs <= 0:
+            while True:
+                await asyncio.sleep(3600)
+        await asyncio.sleep(max_secs)
+        await safe_send_json(
+            {
+                "type": "session_notice",
+                "code": "SESSION_TIME_LIMIT",
+                "message": "Demo session time limit reached (5m). Click reconnect to start a fresh session.",
+            }
+        )
+        await asyncio.sleep(0.25)
+
     upstream = asyncio.create_task(upstream_task())
     downstream = asyncio.create_task(downstream_task())
+    cap_task = asyncio.create_task(session_cap_task())
 
     try:
         done, pending = await asyncio.wait(
-            [upstream, downstream],
+            [upstream, downstream, cap_task],
             return_when=asyncio.FIRST_COMPLETED,
         )
         # If upstream disconnected cleanly while downstream might flush/cancel, give downstream
@@ -487,6 +542,8 @@ async def live_websocket_endpoint(
         for task in done:
             _ = task.exception() if not task.cancelled() else None
     finally:
+        for vtask in list(vision_tasks):
+            vtask.cancel()
         await session_hub.unregister(batch_id=batch_id, session_id=session_id)
         live_request_queue.close()
         try:

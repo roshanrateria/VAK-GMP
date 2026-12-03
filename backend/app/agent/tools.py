@@ -162,6 +162,7 @@ async def serialize_batch_snapshot(batch_id: str = "B-409") -> dict[str, Any] | 
 
 
 _DEVIATION_LOCK = asyncio.Lock()
+_EBMR_WRITE_LOCK = asyncio.Lock()
 
 
 def _infer_target_step_no(
@@ -367,62 +368,63 @@ async def stage_ebmr_entry(
     norm_lot = (material_lot or "").strip().upper()
     weight_val = round(float(net_weight_kg), 2)
 
-    async with db_session() as session:
-        batch = await session.scalar(select(Batch).where(Batch.id == batch_id))
-        if batch is None:
-            return {"status": "ERROR", "reason": f"Batch {batch_id} not found."}
+    async with _EBMR_WRITE_LOCK:
+        async with db_session() as session:
+            batch = await session.scalar(select(Batch).where(Batch.id == batch_id))
+            if batch is None:
+                return {"status": "ERROR", "reason": f"Batch {batch_id} not found."}
 
-        entry = await session.scalar(
-            select(EbmrEntry).where(
-                EbmrEntry.batch_id == batch_id, EbmrEntry.step_no == int(step_no)
+            entry = await session.scalar(
+                select(EbmrEntry).where(
+                    EbmrEntry.batch_id == batch_id, EbmrEntry.step_no == int(step_no)
+                )
             )
-        )
-        if entry is None:
-            return {
-                "status": "ERROR",
-                "reason": f"Step {step_no} not found for batch {batch_id}.",
+            if entry is None:
+                return {
+                    "status": "ERROR",
+                    "reason": f"Step {step_no} not found for batch {batch_id}.",
+                }
+            if entry.status == "VERIFIED":
+                return {
+                    "status": "ERROR",
+                    "reason": f"Step {step_no} is already sealed VERIFIED.",
+                }
+
+            readback_prompt = (
+                spoken_summary.strip()
+                or f"Lot {norm_lot}, {weight_val:.2f} kg confirm karein — Commit kar do?"
+            )
+            readback_payload = {
+                "stepId": entry.id,
+                "promptText": readback_prompt,
+                "fields": [
+                    {"label": "LOT", "value": norm_lot},
+                    {"label": "NET WEIGHT", "value": f"{weight_val:.2f} kg"},
+                    {"label": "STEP", "value": f"0{entry.step_no}"},
+                ],
+                "progressPct": 68,
+                "awaitingConfirmation": True,
             }
-        if entry.status == "VERIFIED":
-            return {
-                "status": "ERROR",
-                "reason": f"Step {step_no} is already sealed VERIFIED.",
-            }
 
-        readback_prompt = (
-            spoken_summary.strip()
-            or f"Lot {norm_lot}, {weight_val:.2f} kg confirm karein — Commit kar do?"
+            entry.lot_id = norm_lot
+            entry.net_weight_kg = weight_val
+            entry.actual_qty = f"{weight_val:.2f} kg"
+            entry.spoken_summary = readback_prompt
+            entry.staged_readback_json = json.dumps(readback_payload)
+            entry.status = "AWAITING_READBACK"
+            entry.note = "Awaiting spoken read-back confirmation"
+            entry.updated_at = now
+
+            batch.status = "AWAITING_READBACK"
+            batch.updated_at = now
+            await session.commit()
+
+        snapshot = await serialize_batch_snapshot(batch_id)
+        await session_hub.broadcast(
+            batch_id,
+            {"type": "readback_staged", "staged_readback": snapshot["staged_readback"], "snapshot": snapshot},
         )
-        readback_payload = {
-            "stepId": entry.id,
-            "promptText": readback_prompt,
-            "fields": [
-                {"label": "LOT", "value": norm_lot},
-                {"label": "NET WEIGHT", "value": f"{weight_val:.2f} kg"},
-                {"label": "STEP", "value": f"0{entry.step_no}"},
-            ],
-            "progressPct": 68,
-            "awaitingConfirmation": True,
-        }
-
-        entry.lot_id = norm_lot
-        entry.net_weight_kg = weight_val
-        entry.actual_qty = f"{weight_val:.2f} kg"
-        entry.spoken_summary = readback_prompt
-        entry.staged_readback_json = json.dumps(readback_payload)
-        entry.status = "AWAITING_READBACK"
-        entry.note = "Awaiting spoken read-back confirmation"
-        entry.updated_at = now
-
-        batch.status = "AWAITING_READBACK"
-        batch.updated_at = now
-        await session.commit()
-
-    snapshot = await serialize_batch_snapshot(batch_id)
-    await session_hub.broadcast(
-        batch_id,
-        {"type": "readback_staged", "staged_readback": snapshot["staged_readback"], "snapshot": snapshot},
-    )
-    await session_hub.broadcast(batch_id, {"type": "ebmr_update", "snapshot": snapshot})
+        await session_hub.broadcast(batch_id, {"type": "ebmr_update", "snapshot": snapshot})
 
     return {
         "status": "AWAITING_READBACK",
@@ -457,94 +459,110 @@ async def commit_ebmr_entry(
             "reason": "Mandatory spoken read-back confirmation is required prior to eBMR commit.",
         }
 
+    # If invoked in parallel with stage_ebmr_entry in the same ADK tool batch,
+    # yield briefly so sibling stage_ebmr_entry commits weight/lot before SHA-256 sealing.
+    for _ in range(10):
+        async with db_session() as probe_session:
+            probe_entry = await probe_session.scalar(
+                select(EbmrEntry).where(EbmrEntry.id == staged_entry_id)
+            )
+            if (
+                probe_entry is None
+                or probe_entry.status == "AWAITING_READBACK"
+                or probe_entry.net_weight_kg is not None
+            ):
+                break
+        await asyncio.sleep(0.025)
+
     commit_start = time.perf_counter()
     now = utc_now_iso()
-    async with db_session() as session:
-        entry = await session.scalar(
-            select(EbmrEntry).where(EbmrEntry.id == staged_entry_id)
-        )
-        if entry is None:
-            return {
-                "status": "ERROR",
-                "reason": f"Staged entry '{staged_entry_id}' not found.",
-            }
-
-        batch = await session.scalar(select(Batch).where(Batch.id == entry.batch_id))
-        entries = list(
-            await session.scalars(
-                select(EbmrEntry)
-                .where(EbmrEntry.batch_id == entry.batch_id)
-                .order_by(EbmrEntry.step_no.asc())
+    async with _EBMR_WRITE_LOCK:
+        async with db_session() as session:
+            entry = await session.scalar(
+                select(EbmrEntry).where(EbmrEntry.id == staged_entry_id)
             )
-        )
+            if entry is None:
+                return {
+                    "status": "ERROR",
+                    "reason": f"Staged entry '{staged_entry_id}' not found.",
+                }
 
-        prior_verified = [
-            e for e in entries if e.step_no < entry.step_no and e.status == "VERIFIED" and e.sha256_hash
-        ]
-        prev_hash = prior_verified[-1].sha256_hash if prior_verified else GENESIS_HASH
-
-        commit_ms = max(1, int((time.perf_counter() - commit_start) * 1000))
-        entry.status = "VERIFIED"
-        entry.operator_id = operator_id
-        entry.delta_sec = f"Δ {max(0.01, commit_ms / 1000):.2f}s"
-        entry.sealed_at = now
-        entry.staged_readback_json = None
-        entry.note = f"Sealed contemporaneously by {operator_id}"
-        entry.prev_hash = prev_hash
-        entry.sha256_hash = compute_entry_hash(prev_hash, build_entry_hash_payload(entry))
-        entry.updated_at = now
-
-        next_queued = next(
-            (e for e in entries if e.step_no > entry.step_no and e.status == "QUEUED"),
-            None,
-        )
-        if next_queued is not None:
-            next_queued.status = "ACTIVE"
-            next_queued.note = "Ready for optical & gravimetric verification"
-            next_queued.updated_at = now
-
-        all_verified = all(
-            (e.id == entry.id or e.status == "VERIFIED") for e in entries
-        )
-        if batch is not None:
-            batch.status = "ALCOA_VERIFIED" if all_verified else "IN_PROGRESS"
-            batch.updated_at = now
-
-        session.add(
-            AuditEvent(
-                batch_id=entry.batch_id,
-                event_type="EBMR_STEP_SEALED",
-                actor=operator_id,
-                tool_name="commit_ebmr_entry",
-                verdict="VERIFIED",
-                duration_ms=commit_ms,
-                payload_json=json.dumps(
-                    {
-                        "entry_id": entry.id,
-                        "step_no": entry.step_no,
-                        "lot_id": entry.lot_id,
-                        "sha256_hash": entry.sha256_hash,
-                    }
-                ),
-                created_at=now,
+            batch = await session.scalar(select(Batch).where(Batch.id == entry.batch_id))
+            entries = list(
+                await session.scalars(
+                    select(EbmrEntry)
+                    .where(EbmrEntry.batch_id == entry.batch_id)
+                    .order_by(EbmrEntry.step_no.asc())
+                )
             )
+
+            prior_verified = [
+                e for e in entries if e.step_no < entry.step_no and e.status == "VERIFIED" and e.sha256_hash
+            ]
+            prev_hash = prior_verified[-1].sha256_hash if prior_verified else GENESIS_HASH
+
+            commit_ms = max(1, int((time.perf_counter() - commit_start) * 1000))
+            entry.status = "VERIFIED"
+            entry.operator_id = operator_id
+            entry.delta_sec = f"Δ {max(0.01, commit_ms / 1000):.2f}s"
+            entry.sealed_at = now
+            entry.staged_readback_json = None
+            entry.note = f"Sealed contemporaneously by {operator_id}"
+            entry.prev_hash = prev_hash
+            entry.sha256_hash = compute_entry_hash(prev_hash, build_entry_hash_payload(entry))
+            entry.updated_at = now
+
+            next_queued = next(
+                (e for e in entries if e.step_no > entry.step_no and e.status == "QUEUED"),
+                None,
+            )
+            if next_queued is not None:
+                next_queued.status = "ACTIVE"
+                next_queued.note = "Ready for optical & gravimetric verification"
+                next_queued.updated_at = now
+
+            all_verified = all(
+                (e.id == entry.id or e.status == "VERIFIED") for e in entries
+            )
+            if batch is not None:
+                batch.status = "ALCOA_VERIFIED" if all_verified else "IN_PROGRESS"
+                batch.updated_at = now
+
+            session.add(
+                AuditEvent(
+                    batch_id=entry.batch_id,
+                    event_type="EBMR_STEP_SEALED",
+                    actor=operator_id,
+                    tool_name="commit_ebmr_entry",
+                    verdict="VERIFIED",
+                    duration_ms=commit_ms,
+                    payload_json=json.dumps(
+                        {
+                            "entry_id": entry.id,
+                            "step_no": entry.step_no,
+                            "lot_id": entry.lot_id,
+                            "sha256_hash": entry.sha256_hash,
+                        }
+                    ),
+                    created_at=now,
+                )
+            )
+            await session.commit()
+
+            batch_id = entry.batch_id
+            sealed_hash = entry.sha256_hash
+            step_no = entry.step_no
+            delta_sec = entry.delta_sec
+
+        await record_benchmark(
+            "alcoa_commit_delta_ms",
+            float(commit_ms),
+            "ms",
+            batch_id=batch_id,
+            meta={"step_no": step_no, "entry_id": staged_entry_id},
         )
-        await session.commit()
-
-        batch_id = entry.batch_id
-        sealed_hash = entry.sha256_hash
-        step_no = entry.step_no
-        delta_sec = entry.delta_sec
-
-    await record_benchmark(
-        "alcoa_commit_delta_ms",
-        float(commit_ms),
-        "ms",
-        batch_id=batch_id,
-        meta={"step_no": step_no, "entry_id": staged_entry_id},
-    )
-    snapshot = await serialize_batch_snapshot(batch_id)
-    await session_hub.broadcast(batch_id, {"type": "ebmr_update", "snapshot": snapshot})
+        snapshot = await serialize_batch_snapshot(batch_id)
+        await session_hub.broadcast(batch_id, {"type": "ebmr_update", "snapshot": snapshot})
 
     return {
         "status": "VERIFIED",

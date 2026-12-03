@@ -187,6 +187,8 @@ async function main() {
       toolResults: [],
       policyBlocks: [],
       deviations: [],
+      cvDetections: 0,
+      lastCvDetections: [],
       audioChunks: 0,
       turnCompletes: 0,
       lastAudioAt: 0,
@@ -233,6 +235,9 @@ async function main() {
             wsStats.policyBlocks.push({ code: msg.code, reason: msg.reason });
           } else if (msg.type === "deviation_alert" && msg.deviation) {
             wsStats.deviations.push(msg.deviation.id);
+          } else if (msg.type === "cv_detections" && Array.isArray(msg.detections)) {
+            wsStats.cvDetections++;
+            wsStats.lastCvDetections = msg.detections;
           } else if (msg.type === "turn_complete") {
             wsStats.turnCompletes++;
           } else if (msg.type === "error") {
@@ -255,10 +260,18 @@ async function main() {
     );
     await page.waitForTimeout(800);
 
-    // === ACT 1: P-882 + 12.40 KG -> Seal Step 02 ===
+    // === ACT 1: P-882 + 12.40 KG -> Seal Step 02 BEFORE switching scene ===
     console.log("Act 1: 12.40 KG + turn1_p882_dispense.wav");
     await page.getByRole("button", { name: /^12\.40 KG$/i }).click();
     await page.waitForTimeout(1400);
+
+    const videoReady = await page.evaluate(() => {
+      const v = document.querySelector('[data-studio-target="optical-viewport"] video');
+      return Boolean(v && v.readyState >= 2 && v.videoWidth > 0);
+    });
+    if (!videoReady) {
+      throw new Error("OpticalViewport <video> element did not load cleanroom clip (readyState < 2 or videoWidth === 0).");
+    }
 
     let baseTurns = wsStats.turnCompletes;
     await streamWavTurn(
@@ -272,7 +285,12 @@ async function main() {
     let st = await page.evaluate(() => window.__vakE2e?.getState());
     if (st?.stagedReadback?.stepId === "B-409-step-02") {
       baseTurns = wsStats.turnCompletes;
-      await page.locator('[data-studio-target="confirm-readback-btn"]').click();
+      const confirmWav = path.join(AUDIO_DIR, "turn1b_p882_confirm.wav");
+      if (fs.existsSync(confirmWav)) {
+        await streamWavTurn(page, confirmWav, outboundPlacements, videoOriginMs);
+      } else {
+        await page.locator('[data-studio-target="confirm-readback-btn"]').click();
+      }
       await waitForGeminiTurnComplete(page, wsStats, baseTurns, 12000);
     }
 
@@ -286,6 +304,31 @@ async function main() {
         )
       );
       await waitForGeminiTurnComplete(page, wsStats, baseTurns, 14000);
+    }
+
+    // Strictly wait for Step 02 VERIFIED + SHA-256 BEFORE switching to 12 PA (fixes Act 1 -> Act 2 race)
+    try {
+      await page.waitForFunction(
+        () => {
+          const s2 = window.__vakE2e?.getState()?.steps?.find((s) => s.stepNumber === "02");
+          return s2?.status === "VERIFIED" && Boolean(s2?.sha256);
+        },
+        null,
+        { timeout: 15000 }
+      );
+    } catch (err) {
+      const dbg = await page.evaluate(() => window.__vakE2e?.getState());
+      console.error("ACT1_DEBUG:", JSON.stringify({
+        steps: dbg?.steps?.map((s) => `${s.stepNumber}:${s.status}`),
+        wsErrors: wsStats.errors,
+        toolCalls: wsStats.toolCalls,
+        toolResults: wsStats.toolResults,
+        cvDetections: wsStats.cvDetections,
+        turnCompletes: wsStats.turnCompletes,
+        audioChunks: wsStats.audioChunks,
+        transcript: dbg?.transcript?.slice(-6),
+      }, null, 2));
+      throw err;
     }
 
     // === ACT 2: 12 PA + M-104 Policy Gateway Block on Step 03 ===
@@ -341,13 +384,16 @@ async function main() {
     );
     await page.locator('[data-studio-target="ed25519-badge"]').waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /^M-112$/i }).click();
+    await page.locator('[data-studio-target="live-vision-badge"]').waitFor({ timeout: 5000 });
+    await page.waitForTimeout(1800);
     await waitForGeminiTurnComplete(page, wsStats, baseTurns, 14000);
 
-    const m112OverlayText = await page
-      .locator('[data-studio-target="optical-viewport"]')
-      .innerText();
-    if (!m112OverlayText.includes("OCR LOCK: LOT M-112 [RELEASED]")) {
-      throw new Error(`Missing emerald M-112 overlay in OpticalViewport: ${m112OverlayText}`);
+    const videoStillReady = await page.evaluate(() => {
+      const v = document.querySelector('[data-studio-target="optical-viewport"] video');
+      return Boolean(v && v.readyState >= 2 && v.videoWidth > 0);
+    });
+    if (!videoStillReady) {
+      throw new Error("OpticalViewport <video> failed readiness check on M-112 clip.");
     }
 
     // === ACT 4: M-112 Spoken Read-Back -> SHA-256 Commit Step 03 + Benchmarks Tab ===
@@ -509,11 +555,17 @@ async function main() {
       throw new Error(`Final MP4 mux failed: ${muxRes.stderr}`);
     }
 
+    const step01 = batchSnap.ebmr_entries.find((e) => e.step_no === 1);
     const step02 = batchSnap.ebmr_entries.find((e) => e.step_no === 2);
     const step03 = batchSnap.ebmr_entries.find((e) => e.step_no === 3);
+    const hasClearedEd25519 = batchSnap.deviations.some(
+      (d) => d.status === "AUTHORIZED_CLEARED" && d.signature_valid === true
+    );
     const summary = {
       assertions: {
         sessionReady: Boolean(wsStats.sessionReady),
+        videoReady,
+        cvDetectionsReceived: wsStats.cvDetections,
         ttfaObservedMs: wsStats.ttfaValues,
         toolTurnLatenciesMs: wsStats.toolTurnLatenciesMs,
         policyBlocked: wsStats.policyBlocks.length > 0,
@@ -521,7 +573,9 @@ async function main() {
           (d) => `${d.id}:${d.status}:ed25519=${d.signature_valid}`
         ),
         batchFinalStatus: batchSnap.batch.status,
-        step02FinalStatus: step02?.status,
+        step01Status: step01?.status,
+        step02Status: step02?.status,
+        step02Sha256: step02?.sha256_hash,
         step03FinalStatus: step03?.status,
         step03Sha256: step03?.sha256_hash,
         chainValid: batchSnap.chain_valid,
@@ -533,6 +587,7 @@ async function main() {
         toolCalls: wsStats.toolCalls,
         toolResults: wsStats.toolResults,
         policyBlocks: wsStats.policyBlocks,
+        lastCvDetections: wsStats.lastCvDetections,
         errors: wsStats.errors,
       },
       outputs: {
@@ -542,7 +597,19 @@ async function main() {
     };
     console.log("DAY3_LIVE_E2E_SUMMARY:", JSON.stringify(summary, null, 2));
 
-    if (!batchSnap.chain_valid || batchSnap.batch.status === "QA_HOLD" || step03?.status !== "VERIFIED") {
+    if (
+      !videoReady ||
+      !wsStats.policyBlocks.length ||
+      !hasClearedEd25519 ||
+      step01?.status !== "VERIFIED" ||
+      step02?.status !== "VERIFIED" ||
+      !step02?.sha256_hash ||
+      step03?.status !== "VERIFIED" ||
+      !step03?.sha256_hash ||
+      batchSnap.verified_steps !== 3 ||
+      !batchSnap.chain_valid ||
+      batchSnap.batch.status === "QA_HOLD"
+    ) {
       throw new Error("Final Day 3 assertions failed!");
     }
   } finally {
