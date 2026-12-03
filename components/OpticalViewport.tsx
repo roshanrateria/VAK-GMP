@@ -35,6 +35,33 @@ const SCENE_VIDEO_MAP: Record<CameraSceneId, string> = {
   "bin-m112": "/cleanroom/clip4_m112_045kg.mp4",
 };
 
+const BIN_M112_EMERALD_TAGS: CvLockTag[] = [
+  {
+    id: "cv-m112-lot",
+    label: "OCR LOCK: LOT M-112 [RELEASED]",
+    value: "MAGNESIUM STEARATE NF · QC-2026-1409",
+    meta: "EXP 2028-09-15 · QA APPROVED",
+    status: "VERIFIED",
+    box: [4, 18, 44, 34],
+  },
+  {
+    id: "cv-m112-scale",
+    label: "BALANCE: 0.45 KG [TARGET: 0.45 ±0.01]",
+    value: "NET WT: 0.45 KG · STABLE",
+    meta: "METTLER IND570 · IN TOLERANCE",
+    status: "VERIFIED",
+    box: [4, 58, 52, 28],
+  },
+  {
+    id: "cv-m112-pressure",
+    label: "DIFF PRESSURE: 16.4 PA [IN-SPEC]",
+    value: "MIN 15.0 PA RESTORED",
+    meta: "SOP-CLN-204 REV.4 COMPLIANT",
+    status: "VERIFIED",
+    box: [56, 18, 40, 26],
+  },
+];
+
 export function OpticalViewport({
   activeScene,
   useWebcam,
@@ -283,7 +310,10 @@ export function OpticalViewport({
         </div>
 
         {/* Rectilinear CV Lock-On Tags */}
-        {cvTags.map((tag) => {
+        {(activeScene === "bin-m112" && !useWebcam
+          ? BIN_M112_EMERALD_TAGS
+          : cvTags
+        ).map((tag) => {
           const [x, y, w, h] = tag.box;
           const isViolation = tag.status === "VIOLATION";
           const isCaution = tag.status === "CAUTION";

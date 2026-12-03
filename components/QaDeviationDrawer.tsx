@@ -1,10 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   CheckCircle2,
   FileWarning,
+  KeyRound,
   Lock,
   ShieldCheck,
   UserCheck,
@@ -13,8 +14,9 @@ import { QaDeviation } from "@/lib/types";
 
 interface QaDeviationDrawerProps {
   deviation: QaDeviation | null;
-  onAuthorizeSwap: () => void;
-  onMaintainHardStop: () => void;
+  pinError?: string | null;
+  onAuthorizeSwap: (qaPin: string) => void;
+  onMaintainHardStop: (qaPin: string) => void;
 }
 
 const SPRING_TRANSITION = {
@@ -26,9 +28,16 @@ const SPRING_TRANSITION = {
 
 export function QaDeviationDrawer({
   deviation,
+  pinError,
   onAuthorizeSwap,
   onMaintainHardStop,
 }: QaDeviationDrawerProps) {
+  const [qaPin, setQaPin] = useState("");
+
+  useEffect(() => {
+    setQaPin("");
+  }, [deviation?.id]);
+
   if (!deviation) {
     return (
       <section
@@ -103,7 +112,7 @@ export function QaDeviationDrawer({
                 DR. S. KULKARNI
               </span>
               <span className="block text-[9px] text-[#5A6560] whitespace-nowrap">
-                ID #QA-402
+                ID #QA-402 · Ed25519
               </span>
             </div>
             <div className="p-2 rounded-[4px] border border-[#DFE3DE] bg-[#F5F6F4] min-w-0">
@@ -223,8 +232,8 @@ export function QaDeviationDrawer({
       </div>
 
       {/* Pinned Dual-Witness Electronic Signature Footer */}
-      <div className="shrink-0 border-t border-[#DFE3DE] bg-[#F5F6F4] p-2">
-        <div className="flex items-center justify-between gap-2 mb-1.5 flex-nowrap">
+      <div className="shrink-0 border-t border-[#DFE3DE] bg-[#F5F6F4] p-2 space-y-1.5">
+        <div className="flex items-center justify-between gap-2 flex-nowrap">
           <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.04em] text-[#111513] flex items-center gap-1 whitespace-nowrap truncate">
             <UserCheck size={11} strokeWidth={1.5} className="text-[#1E50B5] shrink-0" />
             <span>
@@ -238,12 +247,75 @@ export function QaDeviationDrawer({
           )}
         </div>
 
+        {/* Inline Part 11 Re-Auth PIN Bar OR Signed Ed25519 Fingerprint Badge */}
+        {isOpenHold ? (
+          <div className="flex items-center gap-1.5 bg-[#FFFFFF] border border-[#DFE3DE] rounded-[4px] px-1.5 py-1 flex-nowrap">
+            <KeyRound size={11} strokeWidth={1.5} className="text-[#1E50B5] shrink-0" />
+            <label
+              htmlFor="qa-part11-pin"
+              className="font-mono text-[8.5px] font-semibold text-[#5A6560] whitespace-nowrap shrink-0"
+            >
+              QA PIN
+            </label>
+            <input
+              id="qa-part11-pin"
+              data-studio-target="qa-pin-input"
+              type="password"
+              inputMode="numeric"
+              maxLength={8}
+              value={qaPin}
+              onChange={(e) => setQaPin(e.target.value)}
+              placeholder="4029"
+              className="w-[62px] px-1.5 py-0.5 rounded-[3px] border border-[#DFE3DE] bg-[#F5F6F4] font-mono text-[9.5px] text-[#111513] focus:outline-none focus:border-[#1E50B5]"
+            />
+            <button
+              type="button"
+              data-studio-target="fill-qa-pin-btn"
+              onClick={() => setQaPin("4029")}
+              className="px-1.5 py-0.5 rounded-[3px] border border-[#1E50B5]/35 bg-[#EEF3FC] font-mono text-[8.5px] font-semibold text-[#1E50B5] hover:bg-[#DFE9FB] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              FILL QA-402
+            </button>
+            {pinError && (
+              <span
+                data-studio-target="qa-pin-error"
+                className="font-mono text-[8.5px] font-semibold text-[#B91C1C] truncate"
+              >
+                {pinError}
+              </span>
+            )}
+          </div>
+        ) : (
+          isCleared && (
+            <div
+              data-studio-target="ed25519-badge"
+              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-[4px] border border-[#0D7A5F]/40 bg-[#E8F5F0] font-mono text-[8.5px] text-[#0D7A5F] whitespace-nowrap overflow-hidden"
+            >
+              <span className="font-semibold flex items-center gap-1 shrink-0">
+                <ShieldCheck size={11} strokeWidth={1.5} />
+                <span>
+                  Ed25519 SIG ·{" "}
+                  {deviation.signatureValid === false ? "INVALID" : "VALID"}
+                </span>
+              </span>
+              <span className="truncate text-[#111513]">
+                {deviation.publicKeyFingerprint
+                  ? `FP ${deviation.publicKeyFingerprint.slice(0, 12)}`
+                  : "WITNESS OP-108 + #QA-402"}
+                {typeof deviation.signoffDurationS === "number"
+                  ? ` · ${deviation.signoffDurationS.toFixed(1)}s`
+                  : ""}
+              </span>
+            </div>
+          )
+        )}
+
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             data-studio-target="authorize-swap-btn"
             disabled={isCleared}
-            onClick={onAuthorizeSwap}
+            onClick={() => onAuthorizeSwap(qaPin)}
             className={`flex-1 px-2 py-1.5 rounded-[4px] border font-mono text-[9.5px] font-semibold tracking-[0.02em] whitespace-nowrap transition-colors active:translate-y-[0.5px] ${
               isCleared
                 ? "bg-[#E8F5F0] border-[#0D7A5F] text-[#0D7A5F] cursor-default"
@@ -258,7 +330,7 @@ export function QaDeviationDrawer({
           <button
             type="button"
             disabled={!isOpenHold}
-            onClick={onMaintainHardStop}
+            onClick={() => onMaintainHardStop(qaPin)}
             className={`px-2 py-1.5 rounded-[4px] border font-mono text-[9.5px] font-semibold whitespace-nowrap flex items-center gap-1 shrink-0 active:translate-y-[0.5px] ${
               !isOpenHold
                 ? "bg-[#F5F6F4] border-[#DFE3DE] text-[#8A9691] cursor-default"

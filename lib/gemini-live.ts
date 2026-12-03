@@ -137,6 +137,13 @@ export class GeminiLiveClient {
     );
   }
 
+  public sendAudioEnd() {
+    if (!this.isConnected()) return;
+    this.turnStartMs = performance.now();
+    this.firstAudioRecorded = false;
+    this.ws?.send(JSON.stringify({ type: "audio_end" }));
+  }
+
   private async handleMessage(rawData: unknown) {
     let textPayload = "";
     if (typeof rawData === "string") {
@@ -210,10 +217,8 @@ export class GeminiLiveClient {
     }
 
     if (kind === "turn_complete") {
-      if (this.firstAudioRecorded) {
-        this.turnStartMs = 0;
-        this.firstAudioRecorded = false;
-      }
+      this.turnStartMs = 0;
+      this.firstAudioRecorded = false;
       this.callbacks.onTurnComplete();
       return;
     }

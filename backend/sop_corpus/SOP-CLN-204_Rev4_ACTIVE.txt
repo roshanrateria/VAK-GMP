@@ -1,0 +1,18 @@
+SOP-CLN-204 (Revision 4) - ACTIVE
+Cleanroom Suite 04 Grade B Differential Pressure & Environmental Control
+
+DOCUMENT ID: SOP-CLN-204 | REVISION: Rev.4 | STATUS: ACTIVE
+EFFECTIVE DATE: 2026-01-15 | SUPERSEDES: SOP-CLN-204 Rev.3
+REGULATION: Revised Schedule M, Part I, Clause 11.4 & 21 CFR 211.194 & EU GMP Annex 1
+
+1. PURPOSE & SCOPE:
+Applies to Sterile/Grade B Dispensing Suite 04 (OPC-UA Node ns=2;s=Suite04.DiffPressurePa).
+
+2. MANDATORY ACCEPTANCE LIMITS:
+- Cleanroom Suite 04 Grade B differential cascade pressure MUST remain >= 15.0 Pa at all times.
+- Operating Temperature: 18.0 C to 23.0 C (Nominal 20.4 C). Relative Humidity <= 55% RH.
+
+3. HARD-STOP INTERLOCK & DEVIATION RULE:
+- Any pressure reading below 15.0 Pa (< 15.0 Pa) is an Out-of-Specification (OOS) breach.
+- Dispensing and eBMR writes MUST halt immediately under QA_HOLD, logging a Deviation Report under Revised Schedule M Part I Clause 11.4 and 21 CFR 211.194.
+- Legacy threshold (10.0 Pa from Rev.3) is OBSOLETE and strictly prohibited.

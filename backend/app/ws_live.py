@@ -1,9 +1,11 @@
 """FastAPI WebSocket bridge for Google ADK bidirectional audio + 1FPS vision streaming."""
 
+from array import array
 import asyncio
 import base64
 import json
 import logging
+import math
 import time
 from datetime import datetime
 from typing import Any
@@ -18,7 +20,23 @@ from google.genai import types
 from app.agent import root_agent
 from app.agent.policy_gateway import _summarize_trace
 from app.config import settings
+from app.services.benchmarks import record_benchmark
 from app.services.session_hub import session_hub
+
+PCM_SPEECH_RMS_THRESHOLD = 450.0
+
+
+def _pcm16_rms(pcm_bytes: bytes) -> float:
+    """Compute RMS energy of little-endian 16-bit signed PCM audio."""
+    usable = len(pcm_bytes) - (len(pcm_bytes) % 2)
+    if usable <= 0:
+        return 0.0
+    samples = array("h")
+    samples.frombytes(pcm_bytes[:usable])
+    if not samples:
+        return 0.0
+    total_sq = sum(s * s for s in samples)
+    return math.sqrt(total_sq / len(samples))
 
 logger = logging.getLogger("vak_gmp.ws_live")
 
@@ -95,9 +113,10 @@ async def live_websocket_endpoint(
     session_ready_sent = False
 
     turn_state: dict[str, Any] = {
-        "turn_start_perf": None,
-        "last_input_transcript_perf": None,
+        "ttfa_anchor_ts": None,
         "last_tool_result_perf": None,
+        "tool_turn_start_perf": None,
+        "tool_turn_latency_ms": None,
         "first_audio_sent": False,
     }
     tool_starts: dict[str, float] = {}
@@ -138,9 +157,9 @@ async def live_websocket_endpoint(
                 if raw_bytes:
                     if not live_ready.is_set():
                         continue
-                    if turn_state["turn_start_perf"] is None:
-                        turn_state["turn_start_perf"] = time.perf_counter()
-                        turn_state["first_audio_sent"] = False
+                    rms = _pcm16_rms(raw_bytes)
+                    if rms >= PCM_SPEECH_RMS_THRESHOLD and not turn_state["first_audio_sent"]:
+                        turn_state["ttfa_anchor_ts"] = time.perf_counter()
                     live_request_queue.send_realtime(
                         types.Blob(mime_type="audio/pcm;rate=16000", data=raw_bytes)
                     )
@@ -165,13 +184,25 @@ async def live_websocket_endpoint(
                     if not b64:
                         continue
                     pcm_bytes = base64.b64decode(b64)
-                    if turn_state["turn_start_perf"] is None:
-                        turn_state["turn_start_perf"] = time.perf_counter()
-                        turn_state["first_audio_sent"] = False
+                    rms = _pcm16_rms(pcm_bytes)
+                    if rms >= PCM_SPEECH_RMS_THRESHOLD and not turn_state["first_audio_sent"]:
+                        turn_state["ttfa_anchor_ts"] = time.perf_counter()
                     live_request_queue.send_realtime(
                         types.Blob(
                             mime_type=payload.get("mimeType", "audio/pcm;rate=16000"),
                             data=pcm_bytes,
+                        )
+                    )
+                elif kind == "audio_end":
+                    if not live_ready.is_set():
+                        continue
+                    turn_state["ttfa_anchor_ts"] = time.perf_counter()
+                    turn_state["first_audio_sent"] = False
+                    # Stream 200ms zero-PCM flush so automatic VAD triggers cleanly without activity errors
+                    live_request_queue.send_realtime(
+                        types.Blob(
+                            mime_type="audio/pcm;rate=16000",
+                            data=bytes(6400),
                         )
                     )
                 elif kind == "video":
@@ -193,7 +224,10 @@ async def live_websocket_endpoint(
                     user_text = str(payload.get("text", "")).strip()
                     if not user_text:
                         continue
-                    turn_state["turn_start_perf"] = time.perf_counter()
+                    turn_state["ttfa_anchor_ts"] = time.perf_counter()
+                    turn_state["last_tool_result_perf"] = None
+                    turn_state["tool_turn_start_perf"] = None
+                    turn_state["tool_turn_latency_ms"] = None
                     turn_state["first_audio_sent"] = False
                     live_request_queue.send_content(
                         types.Content(
@@ -202,7 +236,7 @@ async def live_websocket_endpoint(
                         )
                     )
                 elif kind == "activity_start":
-                    turn_state["turn_start_perf"] = time.perf_counter()
+                    turn_state["ttfa_anchor_ts"] = time.perf_counter()
                     turn_state["first_audio_sent"] = False
                     live_request_queue.send_activity_start()
                 elif kind == "activity_end":
@@ -264,14 +298,19 @@ async def live_websocket_endpoint(
                     )
 
                 if event.interrupted:
-                    turn_state["turn_start_perf"] = None
-                    turn_state["last_input_transcript_perf"] = None
+                    turn_state["ttfa_anchor_ts"] = None
                     turn_state["last_tool_result_perf"] = None
+                    turn_state["tool_turn_start_perf"] = None
+                    turn_state["tool_turn_latency_ms"] = None
                     turn_state["first_audio_sent"] = False
                     await safe_send_json({"type": "barge_in", "interrupted": True})
 
                 if event.input_transcription and event.input_transcription.text:
-                    turn_state["last_input_transcript_perf"] = time.perf_counter()
+                    if (
+                        bool(event.input_transcription.finished)
+                        or turn_state["ttfa_anchor_ts"] is None
+                    ):
+                        turn_state["ttfa_anchor_ts"] = time.perf_counter()
                     await safe_send_json(
                         {
                             "type": "transcript",
@@ -294,6 +333,8 @@ async def live_websocket_endpoint(
                     )
 
                 for call in event.get_function_calls() or []:
+                    if turn_state["tool_turn_start_perf"] is None:
+                        turn_state["tool_turn_start_perf"] = time.perf_counter()
                     call_id = call.id or f"tool-{int(time.time() * 1000)}"
                     call_args = dict(call.args or {})
                     tool_label = _format_tool_label(call.name or "tool", call_args)
@@ -315,13 +356,19 @@ async def live_websocket_endpoint(
                     started = tool_starts.pop(resp_id, time.perf_counter())
                     tool_label = tool_labels.pop(resp_id, resp.name or "tool")
                     saved_args = tool_args.pop(resp_id, {})
-                    duration_ms = max(1, int((time.perf_counter() - started) * 1000))
+                    now_perf = time.perf_counter()
+                    duration_ms = max(1, int((now_perf - started) * 1000))
                     raw_result = dict(resp.response or {})
                     status, summary, policy_tag, superseded_rejected = _summarize_trace(
                         resp.name or "", saved_args, raw_result
                     )
-                    turn_state["last_tool_result_perf"] = time.perf_counter()
+                    turn_state["last_tool_result_perf"] = now_perf
                     turn_state["first_audio_sent"] = False
+                    if turn_state["tool_turn_start_perf"] is not None:
+                        turn_state["tool_turn_latency_ms"] = max(
+                            1,
+                            int((now_perf - turn_state["tool_turn_start_perf"]) * 1000),
+                        )
                     await safe_send_json(
                         {
                             "type": "tool_result",
@@ -348,8 +395,7 @@ async def live_websocket_endpoint(
                         ttfa_ms: int | None = None
                         anchor_perf = (
                             turn_state["last_tool_result_perf"]
-                            or turn_state["last_input_transcript_perf"]
-                            or turn_state["turn_start_perf"]
+                            or turn_state["ttfa_anchor_ts"]
                         )
                         if not turn_state["first_audio_sent"] and anchor_perf is not None:
                             ttfa_ms = max(
@@ -357,6 +403,20 @@ async def live_websocket_endpoint(
                                 int((time.perf_counter() - anchor_perf) * 1000),
                             )
                             turn_state["first_audio_sent"] = True
+                            asyncio.create_task(
+                                record_benchmark(
+                                    "audio_ttfa_ms",
+                                    float(ttfa_ms),
+                                    "ms",
+                                    batch_id=batch_id,
+                                    session_id=session_id,
+                                    meta={
+                                        "tool_turn_latency_ms": turn_state[
+                                            "tool_turn_latency_ms"
+                                        ]
+                                    },
+                                )
+                            )
 
                         raw_audio = inline.data
                         b64_audio = (
@@ -370,6 +430,7 @@ async def live_websocket_endpoint(
                                 "mimeType": inline.mime_type,
                                 "data": b64_audio,
                                 "ttfaMs": ttfa_ms,
+                                "toolTurnLatencyMs": turn_state["tool_turn_latency_ms"],
                             }
                         )
                     elif (
@@ -388,11 +449,11 @@ async def live_websocket_endpoint(
                         )
 
                 if event.turn_complete:
-                    if turn_state["first_audio_sent"]:
-                        turn_state["turn_start_perf"] = None
-                        turn_state["last_input_transcript_perf"] = None
-                        turn_state["last_tool_result_perf"] = None
-                        turn_state["first_audio_sent"] = False
+                    turn_state["ttfa_anchor_ts"] = None
+                    turn_state["last_tool_result_perf"] = None
+                    turn_state["tool_turn_start_perf"] = None
+                    turn_state["tool_turn_latency_ms"] = None
+                    turn_state["first_audio_sent"] = False
                     await safe_send_json({"type": "turn_complete"})
 
         except asyncio.CancelledError:

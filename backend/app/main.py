@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent import root_agent
 from app.api.rest_batches import router as batches_router
+from app.api.rest_benchmarks import router as benchmarks_router
 from app.api.rest_connectors import router as connectors_router
 from app.api.rest_deviations import router as deviations_router
 from app.config import settings
@@ -40,7 +41,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="VAK-GMP Compliance & ADK Live Backend",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
 
@@ -54,6 +55,7 @@ app.add_middleware(
 
 app.include_router(ws_live_router)
 app.include_router(batches_router)
+app.include_router(benchmarks_router)
 app.include_router(deviations_router)
 app.include_router(connectors_router)
 

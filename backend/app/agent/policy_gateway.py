@@ -11,6 +11,7 @@ from app.agent.tools import create_deviation_and_hold, serialize_batch_snapshot
 from app.connectors import erp_adapter, scada_adapter
 from app.db.database import db_session
 from app.db.models import AuditEvent, Batch, EbmrEntry, utc_now_iso
+from app.services.benchmarks import record_benchmark
 from app.services.session_hub import session_hub
 
 _CALL_TIMERS: dict[str, float] = {}
@@ -45,6 +46,9 @@ def _summarize_trace(
         code = str(response.get("code", "POLICY_BLOCKED"))
         reason = str(response.get("reason", "Blocked by Policy Gateway"))
         return "POLICY_BLOCKED", f"BLOCKED [{code}]: {reason}", code, None
+
+    if "error" in response:
+        return "WARNING", f"ERROR: {response['error']}", "TOOL_ERROR", None
 
     if name == "verify_lot_inventory":
         if resp_status == "QUARANTINED":
@@ -151,6 +155,7 @@ async def _block_and_escalate(
     operator_transcript: str,
     recommended_lot: str | None,
     step_no: int | None,
+    lot_id: str | None = None,
     create_deviation: bool = True,
 ) -> dict[str, Any]:
     deviation: dict[str, Any] | None = None
@@ -163,19 +168,23 @@ async def _block_and_escalate(
             cited_sop=cited_sop,
             recommended_lot=recommended_lot,
             step_no=step_no,
+            lot_id=lot_id,
             english_report=reason,
         )
-        snapshot = await serialize_batch_snapshot(batch_id)
-        await session_hub.broadcast(
-            batch_id,
-            {
-                "type": "policy_block",
-                "code": code,
-                "reason": reason,
-                "deviation": deviation,
-                "snapshot": snapshot,
-            },
-        )
+    snapshot = await serialize_batch_snapshot(batch_id)
+    if deviation is None and snapshot is not None:
+        deviation = snapshot.get("active_deviation")
+    await session_hub.broadcast(
+        batch_id,
+        {
+            "type": "policy_block",
+            "code": code,
+            "reason": reason,
+            "deviation": deviation,
+            "snapshot": snapshot,
+        },
+    )
+    if create_deviation:
         await session_hub.broadcast(
             batch_id,
             {"type": "deviation_alert", "deviation": deviation, "snapshot": snapshot},
@@ -186,6 +195,13 @@ async def _block_and_escalate(
         )
 
     policy_block_ms = max(1, int((time.perf_counter() - start_perf) * 1000))
+    await record_benchmark(
+        "policy_intercept_ms",
+        float(policy_block_ms),
+        "ms",
+        batch_id=batch_id,
+        meta={"code": code, "lot_id": lot_id},
+    )
     return {
         "status": "POLICY_BLOCKED",
         "code": code,
@@ -236,7 +252,6 @@ async def policy_before_tool_callback(
             create_deviation=False,
         )
 
-    # Gate 2: Reject writes when Batch is already under QA_HOLD
     async with db_session() as session:
         batch = await session.scalar(select(Batch).where(Batch.id == batch_id))
     if batch is None:
@@ -246,24 +261,8 @@ async def policy_before_tool_callback(
             "reason": f"Batch {batch_id} not found in ALCOA+ ledger.",
             "policy_block_ms": max(1, int((time.perf_counter() - start_perf) * 1000)),
         }
-    if batch.status == "QA_HOLD":
-        return await _block_and_escalate(
-            start_perf=start_perf,
-            batch_id=batch_id,
-            code="BATCH_QA_HOLD",
-            reason=(
-                f"Batch {batch_id} is locked under QA_HOLD. Obtain QA Manager authorization "
-                "via OOS drawer before staging or committing any entry."
-            ),
-            regulatory_clause="Revised Schedule M, Part I, Clause 11.4 / 21 CFR 211.194",
-            cited_sop="SOP-QA-019 Rev.3",
-            operator_transcript=spoken,
-            recommended_lot="M-112",
-            step_no=step_no,
-            create_deviation=False,
-        )
 
-    # Gate 3: Query ERP & SCADA directly from SQLite (never trust LLM tool args alone)
+    # Gate 2: Query ERP & SCADA directly from SQLite (never trust LLM tool args alone)
     lot_info = await erp_adapter.get_lot(lot_id) if lot_id else None
     telemetry = await scada_adapter.get_suite_telemetry(batch.suite_id)
 
@@ -301,6 +300,7 @@ async def policy_before_tool_callback(
             operator_transcript=spoken,
             recommended_lot="M-112",
             step_no=step_no,
+            lot_id=lot_id,
             create_deviation=True,
         )
 
@@ -318,7 +318,27 @@ async def policy_before_tool_callback(
             operator_transcript=spoken,
             recommended_lot="M-112",
             step_no=step_no,
+            lot_id=lot_id,
             create_deviation=True,
+        )
+
+    # Gate 3: Reject writes when Batch is already under QA_HOLD
+    if batch.status == "QA_HOLD":
+        return await _block_and_escalate(
+            start_perf=start_perf,
+            batch_id=batch_id,
+            code="BATCH_QA_HOLD",
+            reason=(
+                f"Batch {batch_id} is locked under QA_HOLD. Obtain QA Manager authorization "
+                "via OOS drawer before staging or committing any entry."
+            ),
+            regulatory_clause="Revised Schedule M, Part I, Clause 11.4 / 21 CFR 211.194",
+            cited_sop="SOP-QA-019 Rev.3",
+            operator_transcript=spoken,
+            recommended_lot="M-112",
+            step_no=step_no,
+            lot_id=lot_id,
+            create_deviation=False,
         )
 
     return None
@@ -367,6 +387,15 @@ async def policy_after_tool_callback(
             await session.commit()
     except Exception:
         pass
+
+    if name in ("verify_lot_inventory", "check_cleanroom_telemetry", "query_gmp_sop"):
+        await record_benchmark(
+            "erp_scada_tool_ms",
+            float(duration_ms),
+            "ms",
+            batch_id=batch_id,
+            meta={"tool": name, "status": ui_status},
+        )
 
     trace_id = (
         getattr(tool_context, "function_call_id", None)

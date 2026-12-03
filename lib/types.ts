@@ -108,7 +108,49 @@ export interface QaDeviation {
   recommendedLot?: string;
   qaReviewer: string;
   qaBadgeId: string;
+  operatorId?: string;
+  signatureHex?: string;
+  publicKeyFingerprint?: string;
+  signedAtUtc?: string;
+  signoffDurationS?: number;
+  signatureValid?: boolean;
   resolvedAt?: string;
+}
+
+export interface BenchmarkMetricStats {
+  samples: number;
+  p50: number | null;
+  p95: number | null;
+  min: number | null;
+  max: number | null;
+  last: number | null;
+  unit: string;
+}
+
+export interface ChainVerificationReport {
+  batch_id: string;
+  chain_valid: boolean;
+  verified_steps: number;
+  broken_at_step: number | null;
+  signatures_checked: number;
+  all_signatures_valid: boolean;
+  status: string;
+  tampered_step_no?: number;
+}
+
+export interface BenchmarksResponse {
+  batch_id: string;
+  total_samples: number;
+  metrics: Record<string, BenchmarkMetricStats>;
+  recent_runs: Array<{
+    id: number;
+    batch_id: string;
+    metric_name: string;
+    value: number;
+    unit: string;
+    created_at: string;
+  }>;
+  chain_verification: ChainVerificationReport | null;
 }
 
 export interface CapaBriefItem {
@@ -149,5 +191,8 @@ export interface WorkspaceState {
   deviation: QaDeviation | null;
   capaBrief: CapaBriefItem[];
   telemetry: TelemetrySnapshot;
+  chainValid: boolean;
+  brokenAtStep: number | null;
+  verifiedSteps: number;
   activeScenario: number;
 }

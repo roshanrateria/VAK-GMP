@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -58,13 +59,30 @@ async def dispose_database() -> None:
     _session_factory = None
 
 
+_QA_DEVIATION_DAY3_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("operator_id", "VARCHAR(32)"),
+    ("signature_hex", "VARCHAR(256)"),
+    ("public_key_fingerprint", "VARCHAR(64)"),
+    ("signed_at_utc", "VARCHAR(64)"),
+    ("signoff_duration_s", "FLOAT"),
+    ("signing_payload_json", "TEXT"),
+)
+
+
 async def init_db() -> None:
-    """Create all SQLAlchemy tables if they do not exist."""
+    """Create all SQLAlchemy tables if they do not exist and apply Day 3 SQLite migrations."""
     import app.db.models  # noqa: F401  Ensure ORM models are registered on Base.metadata
 
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        res = await conn.execute(text("PRAGMA table_info(qa_deviations)"))
+        existing_cols = {row[1] for row in res.fetchall()}
+        for col_name, col_type in _QA_DEVIATION_DAY3_COLUMNS:
+            if col_name not in existing_cols:
+                await conn.execute(
+                    text(f"ALTER TABLE qa_deviations ADD COLUMN {col_name} {col_type}")
+                )
 
 
 @asynccontextmanager

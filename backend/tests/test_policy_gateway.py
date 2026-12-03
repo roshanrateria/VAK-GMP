@@ -174,6 +174,8 @@ async def test_qa_authorize_lifts_hold_and_commits_m112():
                 "approved_replacement_lot": "M-112",
                 "qa_manager_id": "QA-402",
                 "qa_manager_name": "Dr. S. Kulkarni",
+                "operator_id": "OP-108",
+                "qa_pin": "4029",
             },
         )
     assert resp.status_code == 200

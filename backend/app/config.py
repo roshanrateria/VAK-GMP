@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     app_name: str = "vak_gmp_live"
     database_url: str = "sqlite+aiosqlite:///./vak_gmp.db"
+    vertex_datastore_id: str = ""
+    vertex_search_location: str = "global"
+    qa_signing_private_key_pem: str = ""
+    qa_demo_pin: str = "4029"
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -12,9 +12,12 @@ import { AudioEngine } from "@/lib/audio-engine";
 import {
   authorizeDeviation,
   fetchBatchSnapshot,
+  fetchBenchmarks,
+  getAuditExportUrl,
   mapSnapshotToWorkspacePatch,
   overrideScadaPressure,
   resetBatch,
+  simulateBatchTamper,
   undoStagedReadback,
 } from "@/lib/backend-api";
 import {
@@ -24,6 +27,7 @@ import {
 } from "@/lib/demo-director";
 import { GeminiLiveClient } from "@/lib/gemini-live";
 import {
+  BenchmarksResponse,
   CameraSceneId,
   OperationMode,
   WorkspaceState,
@@ -36,6 +40,14 @@ export function VakGmpWorkspace() {
   const [apiKey, setApiKey] = useState<string>(
     process.env.NEXT_PUBLIC_GEMINI_API_KEY ?? ""
   );
+  const [benchmarks, setBenchmarks] = useState<BenchmarksResponse | null>(null);
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const refreshBenchmarks = useCallback(() => {
+    void fetchBenchmarks("B-409")
+      .then((res) => setBenchmarks(res))
+      .catch(() => {});
+  }, []);
 
   const audioEngineRef = useRef<AudioEngine | null>(null);
   if (!audioEngineRef.current && typeof window !== "undefined") {
@@ -208,6 +220,7 @@ export function VakGmpWorkspace() {
           acousticState: prev.micActive ? "LISTENING" : "IDLE",
           telemetry: { ...prev.telemetry, isProcessing: false },
         }));
+        refreshBenchmarks();
       },
       onToolTrace: (trace) => {
         setState((prev) => {
@@ -231,8 +244,12 @@ export function VakGmpWorkspace() {
             toolTraces: [trace, ...prev.toolTraces],
           };
         });
+        if (trace.status !== "RUNNING") {
+          refreshBenchmarks();
+        }
       },
       onBatchSnapshot: (snapshot) => {
+        setPinError(null);
         setState((prev) => ({
           ...prev,
           ...mapSnapshotToWorkspacePatch(
@@ -241,6 +258,7 @@ export function VakGmpWorkspace() {
             frameCapturerRef.current
           ),
         }));
+        refreshBenchmarks();
       },
       onPolicyBlock: ({ code, reason, snapshot }) => {
         setState((prev) => ({
@@ -359,11 +377,12 @@ export function VakGmpWorkspace() {
             frameCapturerRef.current
           ),
         }));
+        refreshBenchmarks();
       })
       .catch(() => {
         // Live WebSocket onerror will surface connection notices cleanly
       });
-  }, []);
+  }, [refreshBenchmarks]);
 
   const handleToggleHepaNoise = useCallback(() => {
     const next = !stateRef.current.telemetry.hepaNoiseInjected;
@@ -432,6 +451,7 @@ export function VakGmpWorkspace() {
   }, []);
 
   const handleResetLiveBatch = useCallback(() => {
+    setPinError(null);
     void resetBatch("B-409")
       .then((snapshot) => {
         setState((prev) => ({
@@ -445,9 +465,10 @@ export function VakGmpWorkspace() {
             frameCapturerRef.current
           ),
         }));
+        refreshBenchmarks();
       })
       .catch(() => {});
-  }, []);
+  }, [refreshBenchmarks]);
 
   const handleConfirmReadbackAction = useCallback(() => {
     if (stateRef.current.mode === "LIVE") {
@@ -480,59 +501,131 @@ export function VakGmpWorkspace() {
     directorRef.current?.cancelReadback();
   }, []);
 
-  const handleAuthorizeQaSwapAction = useCallback(() => {
-    if (stateRef.current.mode === "LIVE") {
-      const dev = stateRef.current.deviation;
-      if (!dev) return;
-      const needsPressureRestore = stateRef.current.telemetry.diffPressurePa < 15.0;
-      void authorizeDeviation(dev.id, {
-        decision: "AUTHORIZE_LOT_SWAP",
-        approved_replacement_lot: "M-112",
-        qa_manager_id: "QA-402",
-        qa_manager_name: "Dr. S. Kulkarni",
-        restore_pressure_pa: needsPressureRestore ? 16.4 : undefined,
-      })
-        .then(({ snapshot }) => {
-          setState((prev) => ({
-            ...prev,
-            activeScene: "bin-m112",
-            cvTags: SCENE_CV_PRESETS["bin-m112"],
-            ...mapSnapshotToWorkspacePatch(
-              snapshot,
-              prev,
-              frameCapturerRef.current
-            ),
-          }));
+  const handleAuthorizeQaSwapAction = useCallback(
+    (qaPin: string) => {
+      if (stateRef.current.mode === "LIVE") {
+        const dev = stateRef.current.deviation;
+        if (!dev) return;
+        setPinError(null);
+        const needsPressureRestore = stateRef.current.telemetry.diffPressurePa < 15.0;
+        void authorizeDeviation(dev.id, {
+          decision: "AUTHORIZE_LOT_SWAP",
+          approved_replacement_lot: "M-112",
+          qa_manager_id: "QA-402",
+          qa_manager_name: "Dr. S. Kulkarni",
+          operator_id: "OP-108",
+          qa_pin: qaPin.trim(),
+          restore_pressure_pa: needsPressureRestore ? 16.4 : undefined,
         })
-        .catch(() => {});
-      return;
-    }
-    directorRef.current?.authorizeQaSwap();
-  }, []);
+          .then(({ snapshot }) => {
+            setPinError(null);
+            setState((prev) => ({
+              ...prev,
+              activeScene: "bin-m112",
+              cvTags: SCENE_CV_PRESETS["bin-m112"],
+              ...mapSnapshotToWorkspacePatch(
+                snapshot,
+                prev,
+                frameCapturerRef.current
+              ),
+            }));
+            refreshBenchmarks();
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : "Authorization failed";
+            setPinError(msg.includes("403") ? "403 INVALID PIN" : "AUTH FAILED");
+          });
+        return;
+      }
+      directorRef.current?.authorizeQaSwap();
+    },
+    [refreshBenchmarks]
+  );
 
-  const handleMaintainHardStopAction = useCallback(() => {
+  const handleMaintainHardStopAction = useCallback(
+    (qaPin: string) => {
+      if (stateRef.current.mode === "LIVE") {
+        const dev = stateRef.current.deviation;
+        if (!dev) return;
+        setPinError(null);
+        void authorizeDeviation(dev.id, {
+          decision: "MAINTAIN_HARD_STOP",
+          qa_manager_id: "QA-402",
+          qa_manager_name: "Dr. S. Kulkarni",
+          operator_id: "OP-108",
+          qa_pin: qaPin.trim(),
+        })
+          .then(({ snapshot }) => {
+            setPinError(null);
+            setState((prev) => ({
+              ...prev,
+              ...mapSnapshotToWorkspacePatch(
+                snapshot,
+                prev,
+                frameCapturerRef.current
+              ),
+            }));
+            refreshBenchmarks();
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : "Authorization failed";
+            setPinError(msg.includes("403") ? "403 INVALID PIN" : "AUTH FAILED");
+          });
+        return;
+      }
+      directorRef.current?.maintainHardStop();
+    },
+    [refreshBenchmarks]
+  );
+
+  const handleSimulateTamper = useCallback(() => {
     if (stateRef.current.mode === "LIVE") {
-      const dev = stateRef.current.deviation;
-      if (!dev) return;
-      void authorizeDeviation(dev.id, {
-        decision: "MAINTAIN_HARD_STOP",
-        qa_manager_id: "QA-402",
-        qa_manager_name: "Dr. S. Kulkarni",
-      })
-        .then(({ snapshot }) => {
+      void simulateBatchTamper("B-409")
+        .then((res) => {
           setState((prev) => ({
             ...prev,
             ...mapSnapshotToWorkspacePatch(
-              snapshot,
+              res.snapshot,
               prev,
               frameCapturerRef.current
             ),
+            chainValid: res.chain_valid,
+            brokenAtStep: res.broken_at_step,
+            verifiedSteps: res.verified_steps,
           }));
+          refreshBenchmarks();
         })
         .catch(() => {});
       return;
     }
-    directorRef.current?.maintainHardStop();
+    setState((prev) => ({
+      ...prev,
+      chainValid: false,
+      brokenAtStep: 2,
+    }));
+  }, [refreshBenchmarks]);
+
+  const handleExportPart11Json = useCallback(() => {
+    if (stateRef.current.mode === "LIVE") {
+      const a = document.createElement("a");
+      a.href = getAuditExportUrl("B-409");
+      a.download = "VAK-GMP_B-409_Part11_Audit.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
+    const blob = new Blob([JSON.stringify(stateRef.current, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "VAK-GMP_B-409_Demo_Audit.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   }, []);
 
   // Global keyboard shortcuts: Space mute, B barge-in, 1-4 advance scenario
@@ -605,6 +698,9 @@ export function VakGmpWorkspace() {
         },
         sendText: (text: string) => {
           liveClientRef.current?.sendClientText(text);
+        },
+        sendAudioEnd: () => {
+          liveClientRef.current?.sendAudioEnd();
         },
         setAudioTap: (
           cb:
@@ -712,10 +808,18 @@ export function VakGmpWorkspace() {
             <AgentTracePanel
               toolTraces={state.toolTraces}
               capaBrief={state.capaBrief}
+              benchmarks={benchmarks}
+              chainValid={state.chainValid}
+              brokenAtStep={state.brokenAtStep}
+              verifiedSteps={state.verifiedSteps}
+              onSimulateTamper={handleSimulateTamper}
+              onExportPart11Json={handleExportPart11Json}
+              onOpenBenchmarksTab={refreshBenchmarks}
             />
 
             <QaDeviationDrawer
               deviation={state.deviation}
+              pinError={pinError}
               onAuthorizeSwap={handleAuthorizeQaSwapAction}
               onMaintainHardStop={handleMaintainHardStopAction}
             />

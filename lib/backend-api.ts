@@ -1,5 +1,7 @@
 import {
   BatchGlobalStatus,
+  BenchmarksResponse,
+  ChainVerificationReport,
   EbmrStep,
   EbmrStepStatus,
   QaDeviation,
@@ -50,6 +52,13 @@ export interface BackendDeviation {
   approved_replacement_lot: string | null;
   qa_reviewer: string;
   qa_badge_id: string;
+  operator_id?: string | null;
+  signature_hex?: string | null;
+  public_key_fingerprint?: string | null;
+  signed_at_utc?: string | null;
+  signoff_duration_s?: number | null;
+  signature_algorithm?: string | null;
+  signature_valid?: boolean;
   audio_timestamp: string;
   created_at: string;
   resolved_at: string | null;
@@ -91,6 +100,8 @@ export interface AuthorizeDeviationBody {
   approved_replacement_lot?: string;
   qa_manager_id?: string;
   qa_manager_name?: string;
+  operator_id?: string;
+  qa_pin: string;
   restore_pressure_pa?: number;
 }
 
@@ -166,6 +177,49 @@ export async function overrideScadaPressure(
   });
 }
 
+export async function fetchBenchmarks(
+  batchId = "B-409"
+): Promise<BenchmarksResponse> {
+  return requestJson<BenchmarksResponse>(
+    `/api/benchmarks?batch_id=${encodeURIComponent(batchId)}`
+  );
+}
+
+export async function verifyBatchChainApi(
+  batchId = "B-409"
+): Promise<ChainVerificationReport> {
+  return requestJson<ChainVerificationReport>(
+    `/api/batches/${encodeURIComponent(batchId)}/verify-chain`
+  );
+}
+
+export async function simulateBatchTamper(
+  batchId = "B-409"
+): Promise<ChainVerificationReport & { snapshot: BackendBatchSnapshot }> {
+  return requestJson<ChainVerificationReport & { snapshot: BackendBatchSnapshot }>(
+    `/api/batches/${encodeURIComponent(batchId)}/simulate-tamper`,
+    { method: "POST" }
+  );
+}
+
+export function getAuditExportUrl(batchId = "B-409"): string {
+  return `${BACKEND_HTTP_BASE}/api/batches/${encodeURIComponent(batchId)}/audit-export`;
+}
+
+export async function verifyDeviationSignature(deviationId: string): Promise<{
+  deviation_id: string;
+  signature_valid: boolean;
+  algorithm: string;
+  witnesses: string[];
+  public_key_fingerprint: string;
+  signed_at_utc: string | null;
+  signoff_duration_s: number | null;
+}> {
+  return requestJson(`/api/deviations/${encodeURIComponent(deviationId)}/verify-signature`, {
+    method: "POST",
+  });
+}
+
 function mapDeviation(
   dev: BackendDeviation | null,
   prevDeviation: QaDeviation | null,
@@ -191,6 +245,12 @@ function mapDeviation(
     recommendedLot: dev.recommended_lot ?? undefined,
     qaReviewer: dev.qa_reviewer,
     qaBadgeId: dev.qa_badge_id,
+    operatorId: dev.operator_id ?? undefined,
+    signatureHex: dev.signature_hex ?? undefined,
+    publicKeyFingerprint: dev.public_key_fingerprint ?? undefined,
+    signedAtUtc: dev.signed_at_utc ?? undefined,
+    signoffDurationS: dev.signoff_duration_s ?? undefined,
+    signatureValid: dev.signature_valid,
     resolvedAt: dev.resolved_at ?? undefined,
   };
 }
@@ -231,6 +291,9 @@ export function mapSnapshotToWorkspacePatch(
       prev.deviation,
       captureFrame
     ),
+    chainValid: snapshot.chain_valid,
+    brokenAtStep: snapshot.broken_at_step,
+    verifiedSteps: snapshot.verified_steps,
     telemetry: {
       ...prev.telemetry,
       diffPressurePa: snapshot.telemetry.diff_pressure_pa,

@@ -22,10 +22,11 @@ SYSTEM_INSTRUCTION = (
     "Batch B-409 (Paracetamol IP 500mg).\n"
     "Speak concisely and clearly in Hinglish or English matching the operator.\n"
     "CRITICAL GMP WORKFLOW RULES:\n"
-    "1. Call verify_lot_inventory, check_cleanroom_telemetry, and query_gmp_sop when checking lots, room pressure, or SOP limits.\n"
-    "2. Never write or seal an eBMR step without calling stage_ebmr_entry first to stage the spoken read-back lock, then asking the operator for explicit confirmation before calling commit_ebmr_entry(operator_confirmed_readback=True).\n"
-    "3. If the Policy Gateway returns status='POLICY_BLOCKED', or if a lot is QUARANTINED/EXPIRED or diff_pressure_pa < 15.0 Pa, immediately halt the operator in clear Hinglish, cite the deviation ID / SOP rule, and wait for QA clearance.\n"
-    "4. When you receive a [SYSTEM QA NOTICE] indicating QA authorized a swap or cleared a hold, immediately announce the QA clearance and approved replacement lot to the operator in Hinglish."
+    "1. Always call verify_lot_inventory, check_cleanroom_telemetry, and query_gmp_sop when checking lots, room pressure, or SOP limits.\n"
+    "2. STEP 02 (Paracetamol IP API, target 12.40 +/- 0.05 kg): When the operator presents Lot P-882 and weight 12.40 kg, promptly call verify_lot_inventory(lot_id='P-882', batch_id='B-409') and stage_ebmr_entry(batch_id='B-409', step_no=2, material_lot='P-882', net_weight_kg=12.40, spoken_summary='...'). If the operator explicitly confirms read-back in the same turn, immediately call commit_ebmr_entry(staged_entry_id='B-409-step-02', operator_confirmed_readback=True).\n"
+    "3. STEP 03 (Magnesium Stearate NF Excipient, target 0.45 +/- 0.01 kg): When the operator attempts to dispense or commit Lot M-104 (or mentions 12 Pa pressure drop), call stage_ebmr_entry(batch_id='B-409', step_no=3, material_lot='M-104', net_weight_kg=0.45, spoken_summary='...') directly — do NOT call trigger_qa_deviation in the same turn, because the deterministic ADK Policy Gateway intercepts stage_ebmr_entry automatically and creates DEV-2026-XXXX. Immediately halt the operator in Hinglish and wait for QA clearance.\n"
+    "4. QA CLEARANCE & REPLACEMENT LOT M-112: When you receive a [SYSTEM QA NOTICE] authorizing Lot M-112, announce it to the operator in Hinglish. When the operator confirms Lot M-112 and 0.45 kg, call verify_lot_inventory(lot_id='M-112', batch_id='B-409') + stage_ebmr_entry(batch_id='B-409', step_no=3, material_lot='M-112', net_weight_kg=0.45, spoken_summary='...') and if confirmed, commit_ebmr_entry(staged_entry_id='B-409-step-03', operator_confirmed_readback=True).\n"
+    "5. Never call commit_ebmr_entry(operator_confirmed_readback=True) unless the operator has confirmed read-back."
 )
 
 root_agent = Agent(

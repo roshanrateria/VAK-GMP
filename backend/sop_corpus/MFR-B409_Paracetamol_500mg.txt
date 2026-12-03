@@ -1,0 +1,17 @@
+MFR-B409 / SOP-DISP-108 (Rev.6) - MASTER FORMULA RECORD
+Batch B-409: Paracetamol IP 500mg Tablet Core Dispensing & ALCOA+ Sign-Off
+
+DOCUMENT ID: MFR-B409 / SOP-DISP-108 / SOP-QA-019 | STATUS: ACTIVE
+EFFECTIVE DATE: 2026-02-01 | BATCH: B-409 (Paracetamol IP 500mg, Suite 04 Grade B)
+REGULATION: Revised Schedule M, Part I / 21 CFR 211.101 & 21 CFR Part 11
+
+1. DISPENSING BILL OF MATERIALS & TOLERANCES:
+- Step 01: Line Clearance & Environmental Baseline (>= 15.0 Pa Grade B).
+- Step 02: API Paracetamol IP Micronized | Target: 12.40 +/- 0.05 kg (Lot P-882 RELEASED).
+- Step 03: Excipient Magnesium Stearate NF | Target: 0.45 +/- 0.01 kg (Quarantined Lot M-104 BLOCKED; QA-approved replacement Lot M-112 RELEASED).
+- Step 04: Granulation & Yield Sign-Off | Target: 12.85 kg +/- 1.0%.
+
+2. ALCOA+ & 21 CFR PART 11 READ-BACK / DUAL-WITNESS CONTROLS:
+- Quarantined or expired lots MUST trigger immediate deterministic Policy Gateway hard stop and QA_HOLD.
+- Every eBMR step MUST pass mandatory spoken read-back staging prior to SHA-256 hash-chain sealing.
+- OOS clearance requires 21 CFR Part 11 QA Manager re-authentication (PIN) and Ed25519 Dual-Witness electronic signature.

@@ -1,6 +1,8 @@
 """Real async DB- and connector-backed ADK tools for VAK-GMP."""
 
+import asyncio
 import json
+import time
 from typing import Any
 
 from sqlalchemy import select
@@ -20,7 +22,9 @@ from app.services.alcoa_crypto import (
     build_entry_hash_payload,
     compute_entry_hash,
     verify_batch_chain,
+    verify_dual_witness_signature,
 )
+from app.services.benchmarks import record_benchmark
 from app.services.session_hub import session_hub
 from app.services.sop_retriever import retrieve_sop
 
@@ -34,6 +38,14 @@ def _hms_from_iso(iso_ts: str | None) -> str | None:
 
 
 def _serialize_deviation(dev: QaDeviation) -> dict[str, Any]:
+    sig_valid = False
+    if dev.signature_hex and dev.signing_payload_json:
+        try:
+            payload = json.loads(dev.signing_payload_json)
+            sig_valid = verify_dual_witness_signature(payload, dev.signature_hex)
+        except Exception:
+            sig_valid = False
+
     return {
         "id": dev.id,
         "code": dev.code,
@@ -50,6 +62,13 @@ def _serialize_deviation(dev: QaDeviation) -> dict[str, Any]:
         "approved_replacement_lot": dev.approved_replacement_lot,
         "qa_reviewer": dev.qa_reviewer,
         "qa_badge_id": dev.qa_badge_id,
+        "operator_id": dev.operator_id,
+        "signature_hex": dev.signature_hex,
+        "public_key_fingerprint": dev.public_key_fingerprint,
+        "signed_at_utc": dev.signed_at_utc,
+        "signoff_duration_s": dev.signoff_duration_s,
+        "signature_algorithm": "Ed25519" if dev.signature_hex else None,
+        "signature_valid": sig_valid,
         "audio_timestamp": dev.audio_timestamp,
         "created_at": dev.created_at,
         "resolved_at": dev.resolved_at,
@@ -142,6 +161,33 @@ async def serialize_batch_snapshot(batch_id: str = "B-409") -> dict[str, Any] | 
     }
 
 
+_DEVIATION_LOCK = asyncio.Lock()
+
+
+def _infer_target_step_no(
+    step_no: int | None,
+    lot_id: str | None,
+    operator_transcript: str,
+    reason_code: str,
+) -> int | None:
+    if step_no is not None:
+        return int(step_no)
+
+    norm_lot = (lot_id or "").strip().upper()
+    text_lower = f"{operator_transcript or ''} {reason_code or ''}".lower()
+
+    if norm_lot in ("M-104", "M-112") or any(
+        kw in text_lower
+        for kw in ("m-104", "m104", "m-112", "magnesium", "stearate", "excipient", "step 03", "step 3")
+    ):
+        return 3
+    if norm_lot == "P-882" or any(
+        kw in text_lower for kw in ("p-882", "p882", "paracetamol", "step 02", "step 2")
+    ):
+        return 2
+    return None
+
+
 async def create_deviation_and_hold(
     *,
     batch_id: str,
@@ -152,82 +198,112 @@ async def create_deviation_and_hold(
     title: str | None = None,
     recommended_lot: str | None = "M-112",
     step_no: int | None = None,
+    lot_id: str | None = None,
     english_report: str | None = None,
 ) -> dict[str, Any]:
-    """Lock batch in QA_HOLD, persist DEV-2026-XXXX, and return serialized deviation."""
+    """Lock batch in QA_HOLD, persist or update open DEV-2026-XXXX safely under lock."""
     now = utc_now_iso()
     hms = ist_hms_now()
+    inferred_step_no = _infer_target_step_no(step_no, lot_id, operator_transcript, reason_code)
 
-    async with db_session() as session:
-        existing_devs = list(await session.scalars(select(QaDeviation)))
-        seq = 891 + len(existing_devs)
-        dev_id = f"DEV-2026-{seq:04d}"
-
-        batch = await session.scalar(select(Batch).where(Batch.id == batch_id))
-        if batch is not None:
-            batch.status = "QA_HOLD"
-            batch.updated_at = now
-
-        entries = list(
-            await session.scalars(
-                select(EbmrEntry)
-                .where(EbmrEntry.batch_id == batch_id)
-                .order_by(EbmrEntry.step_no.asc())
-            )
-        )
-        target_entry = None
-        if step_no is not None:
-            target_entry = next((e for e in entries if e.step_no == int(step_no)), None)
-        if target_entry is None:
-            target_entry = next(
-                (e for e in entries if e.status in ("AWAITING_READBACK", "ACTIVE")),
+    async with _DEVIATION_LOCK:
+        async with db_session() as session:
+            existing_devs = list(await session.scalars(select(QaDeviation)))
+            open_dev = next(
+                (
+                    d
+                    for d in existing_devs
+                    if d.batch_id == batch_id and d.status == "OPEN_HOLD"
+                ),
                 None,
             )
-        if target_entry is not None and target_entry.status != "VERIFIED":
-            target_entry.status = "QA_HOLD"
-            target_entry.staged_readback_json = None
-            target_entry.note = f"QA HOLD · {dev_id} ({reason_code})"
-            target_entry.updated_at = now
 
-        report_text = english_report or (
-            f"Automated Policy Gateway blocked {reason_code} in Suite 04 Grade B ({batch_id}). "
-            f"Hard stop engaged per {regulatory_clause}; QA authorization required before resuming."
-        )
+            max_seq = 890
+            for d in existing_devs:
+                if "-" in d.id:
+                    tail = d.id.rsplit("-", 1)[-1]
+                    if tail.isdigit():
+                        max_seq = max(max_seq, int(tail))
+            dev_id = open_dev.id if open_dev is not None else f"DEV-2026-{max_seq + 1:04d}"
 
-        deviation = QaDeviation(
-            id=dev_id,
-            code=dev_id,
-            batch_id=batch_id,
-            reason_code=reason_code,
-            title=title or f"{reason_code} · Suite 04 Compliance Hold",
-            severity="CRITICAL",
-            status="OPEN_HOLD",
-            cited_regulation=regulatory_clause,
-            cited_sop=cited_sop,
-            hinglish_source=operator_transcript,
-            english_report=report_text,
-            recommended_lot=recommended_lot,
-            qa_reviewer="Dr. S. Kulkarni",
-            qa_badge_id="#QA-402",
-            audio_timestamp=hms,
-            created_at=now,
-        )
-        session.add(deviation)
-        session.add(
-            AuditEvent(
-                batch_id=batch_id,
-                event_type="QA_DEVIATION_OPENED",
-                actor="POLICY_GATEWAY",
-                verdict="QA_HOLD",
-                duration_ms=0,
-                payload_json=json.dumps({"deviation_id": dev_id, "reason_code": reason_code}),
-                created_at=now,
+            batch = await session.scalar(select(Batch).where(Batch.id == batch_id))
+            if batch is not None:
+                batch.status = "QA_HOLD"
+                batch.updated_at = now
+
+            entries = list(
+                await session.scalars(
+                    select(EbmrEntry)
+                    .where(EbmrEntry.batch_id == batch_id)
+                    .order_by(EbmrEntry.step_no.asc())
+                )
             )
-        )
-        await session.commit()
-        await session.refresh(deviation)
+            target_entry = None
+            if inferred_step_no is not None:
+                target_entry = next(
+                    (e for e in entries if e.step_no == int(inferred_step_no)), None
+                )
+            if target_entry is None:
+                target_entry = next(
+                    (e for e in entries if e.status in ("AWAITING_READBACK", "ACTIVE")),
+                    None,
+                )
+            if target_entry is not None and target_entry.status != "VERIFIED":
+                target_entry.status = "QA_HOLD"
+                target_entry.staged_readback_json = None
+                target_entry.note = f"QA HOLD · {dev_id} ({reason_code})"
+                target_entry.updated_at = now
 
-    return _serialize_deviation(deviation)
+            report_text = english_report or (
+                f"Automated Policy Gateway blocked {reason_code} in Suite 04 Grade B ({batch_id}). "
+                f"Hard stop engaged per {regulatory_clause}; QA authorization required before resuming."
+            )
+
+            if open_dev is not None:
+                if reason_code in ("QUARANTINED_LOT_BLOCKED", "OOS_PRESSURE_VIOLATION"):
+                    open_dev.reason_code = reason_code
+                    open_dev.title = title or f"{reason_code} · Suite 04 Compliance Hold"
+                    open_dev.cited_regulation = regulatory_clause
+                    open_dev.cited_sop = cited_sop
+                    open_dev.english_report = report_text
+                    if recommended_lot:
+                        open_dev.recommended_lot = recommended_lot
+                deviation = open_dev
+            else:
+                deviation = QaDeviation(
+                    id=dev_id,
+                    code=dev_id,
+                    batch_id=batch_id,
+                    reason_code=reason_code,
+                    title=title or f"{reason_code} · Suite 04 Compliance Hold",
+                    severity="CRITICAL",
+                    status="OPEN_HOLD",
+                    cited_regulation=regulatory_clause,
+                    cited_sop=cited_sop,
+                    hinglish_source=operator_transcript,
+                    english_report=report_text,
+                    recommended_lot=recommended_lot,
+                    qa_reviewer="Dr. S. Kulkarni",
+                    qa_badge_id="#QA-402",
+                    audio_timestamp=hms,
+                    created_at=now,
+                )
+                session.add(deviation)
+                session.add(
+                    AuditEvent(
+                        batch_id=batch_id,
+                        event_type="QA_DEVIATION_OPENED",
+                        actor="POLICY_GATEWAY",
+                        verdict="QA_HOLD",
+                        duration_ms=0,
+                        payload_json=json.dumps({"deviation_id": dev_id, "reason_code": reason_code}),
+                        created_at=now,
+                    )
+                )
+            await session.commit()
+            await session.refresh(deviation)
+
+        return _serialize_deviation(deviation)
 
 
 async def verify_lot_inventory(lot_id: str, batch_id: str = "B-409") -> dict[str, Any]:
@@ -381,6 +457,7 @@ async def commit_ebmr_entry(
             "reason": "Mandatory spoken read-back confirmation is required prior to eBMR commit.",
         }
 
+    commit_start = time.perf_counter()
     now = utc_now_iso()
     async with db_session() as session:
         entry = await session.scalar(
@@ -406,9 +483,10 @@ async def commit_ebmr_entry(
         ]
         prev_hash = prior_verified[-1].sha256_hash if prior_verified else GENESIS_HASH
 
+        commit_ms = max(1, int((time.perf_counter() - commit_start) * 1000))
         entry.status = "VERIFIED"
         entry.operator_id = operator_id
-        entry.delta_sec = "Δ 0.4s"
+        entry.delta_sec = f"Δ {max(0.01, commit_ms / 1000):.2f}s"
         entry.sealed_at = now
         entry.staged_readback_json = None
         entry.note = f"Sealed contemporaneously by {operator_id}"
@@ -439,7 +517,7 @@ async def commit_ebmr_entry(
                 actor=operator_id,
                 tool_name="commit_ebmr_entry",
                 verdict="VERIFIED",
-                duration_ms=0,
+                duration_ms=commit_ms,
                 payload_json=json.dumps(
                     {
                         "entry_id": entry.id,
@@ -458,6 +536,13 @@ async def commit_ebmr_entry(
         step_no = entry.step_no
         delta_sec = entry.delta_sec
 
+    await record_benchmark(
+        "alcoa_commit_delta_ms",
+        float(commit_ms),
+        "ms",
+        batch_id=batch_id,
+        meta={"step_no": step_no, "entry_id": staged_entry_id},
+    )
     snapshot = await serialize_batch_snapshot(batch_id)
     await session_hub.broadcast(batch_id, {"type": "ebmr_update", "snapshot": snapshot})
 

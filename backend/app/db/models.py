@@ -98,6 +98,12 @@ class QaDeviation(Base):
     approved_replacement_lot: Mapped[str | None] = mapped_column(String(32), nullable=True)
     qa_reviewer: Mapped[str] = mapped_column(String(64), default="Dr. S. Kulkarni")
     qa_badge_id: Mapped[str] = mapped_column(String(32), default="#QA-402")
+    operator_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    signature_hex: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    public_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    signed_at_utc: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    signoff_duration_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    signing_payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     audio_timestamp: Mapped[str] = mapped_column(String(32), default=ist_hms_now)
     created_at: Mapped[str] = mapped_column(String(64), default=utc_now_iso)
     resolved_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -114,4 +120,17 @@ class AuditEvent(Base):
     verdict: Mapped[str] = mapped_column(String(32), default="OK")
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String(64), default=utc_now_iso)
+
+
+class BenchmarkMetric(Base):
+    __tablename__ = "benchmark_metrics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    batch_id: Mapped[str] = mapped_column(String(32), index=True, default="B-409")
+    session_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    metric_name: Mapped[str] = mapped_column(String(64), index=True)
+    value: Mapped[float] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(16))
+    meta_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String(64), default=utc_now_iso)

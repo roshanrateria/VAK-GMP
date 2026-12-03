@@ -170,6 +170,9 @@ export function createInitialWorkspaceState(): WorkspaceState {
       rhPercent: 44,
       fpsCount: 42,
     },
+    chainValid: true,
+    brokenAtStep: null,
+    verifiedSteps: 1,
     activeScenario: 0,
   };
 }
