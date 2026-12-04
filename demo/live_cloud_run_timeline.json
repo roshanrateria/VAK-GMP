@@ -1,75 +1,174 @@
 {
-  "captured_at_utc": "2026-12-04T16:12:46.970Z",
+  "captured_at_utc": "2026-12-04T18:06:33.693Z",
   "frontend_url": "https://vak-gmp-frontend-657rwdmdxa-uc.a.run.app",
   "backend_url": "https://vak-gmp-backend-657rwdmdxa-uc.a.run.app",
-  "total_duration_sec": 80.58,
+  "total_duration_sec": 155.2,
+  "milestones": {
+    "adk_live_ready": 13.26,
+    "act1_start": 14.064,
+    "act1_step02_verified": 67.089,
+    "act2_start": 67.09,
+    "act2_qa_hold": 102.208,
+    "qa_hold_done": 104.212,
+    "act3_start": 104.212,
+    "act3_ed25519_authorized": 122.433,
+    "act4_start": 122.433,
+    "act4_step03_verified": 144.482,
+    "tamper_bed_start": 144.482,
+    "benchmarks_captured": 147.137,
+    "tamper_simulated": 148.731,
+    "tamper_detected": 150.017
+  },
   "events": [
     {
       "event": "adk_live_ready",
-      "tMs": 9564,
-      "wsUrl": "wss://vak-gmp-backend-657rwdmdxa-uc.a.run.app/ws/live/vak-b409-mx96l1ye?batch_id=B-409"
+      "tMs": 13260,
+      "t_s": 13.26,
+      "wsUrl": "wss://vak-gmp-backend-657rwdmdxa-uc.a.run.app/ws/live/vak-b409-mx9allq2?batch_id=B-409",
+      "preloadedVideosReady": true
     },
     {
       "event": "act1_start",
-      "tMs": 10371
+      "tMs": 14064,
+      "t_s": 14.064
     },
     {
       "event": "act1_step02_verified",
-      "tMs": 32435,
-      "cvDetections": 6,
-      "renderedBoxes": 2
+      "tMs": 67089,
+      "t_s": 67.089,
+      "cvDetections": 9,
+      "renderedBoxes": 3
     },
     {
       "event": "act2_start",
-      "tMs": 32435
+      "tMs": 67090,
+      "t_s": 67.09
     },
     {
       "event": "act2_qa_hold",
-      "tMs": 52868,
+      "tMs": 102208,
+      "t_s": 102.208,
       "policyBlocks": 1
     },
     {
+      "event": "qa_hold_done",
+      "tMs": 104212,
+      "t_s": 104.212
+    },
+    {
       "event": "act3_start",
-      "tMs": 52868
+      "tMs": 104212,
+      "t_s": 104.212
     },
     {
       "event": "act3_ed25519_authorized",
-      "tMs": 57191
+      "tMs": 122433,
+      "t_s": 122.433
     },
     {
       "event": "act4_start",
-      "tMs": 57192
+      "tMs": 122433,
+      "t_s": 122.433
     },
     {
       "event": "act4_step03_verified",
-      "tMs": 75872
+      "tMs": 144482,
+      "t_s": 144.482
+    },
+    {
+      "event": "tamper_bed_start",
+      "tMs": 144482,
+      "t_s": 144.482
     },
     {
       "event": "benchmarks_captured",
-      "tMs": 76827
+      "tMs": 147137,
+      "t_s": 147.137
     },
     {
       "event": "tamper_simulated",
-      "tMs": 78304
+      "tMs": 148731,
+      "t_s": 148.731
     },
     {
       "event": "tamper_detected",
-      "tMs": 80319,
+      "tMs": 150017,
+      "t_s": 150.017,
       "chain_valid": false
     }
   ],
+  "utterances": [
+    {
+      "track": "operator",
+      "name": "op_turn1_p882",
+      "start_s": 15.129,
+      "end_s": 25.927
+    },
+    {
+      "track": "agent",
+      "name": "agent_turn_1",
+      "start_s": 50.852,
+      "end_s": 57.572
+    },
+    {
+      "track": "agent",
+      "name": "agent_turn_2",
+      "start_s": 58.871,
+      "end_s": 65.451
+    },
+    {
+      "track": "operator",
+      "name": "op_turn2_m104",
+      "start_s": 68.643,
+      "end_s": 76.578
+    },
+    {
+      "track": "agent",
+      "name": "agent_turn_3",
+      "start_s": 81.453,
+      "end_s": 91.323
+    },
+    {
+      "track": "agent",
+      "name": "agent_turn_4",
+      "start_s": 92.047,
+      "end_s": 120.895
+    },
+    {
+      "track": "operator",
+      "name": "op_turn3_m112",
+      "start_s": 122.433,
+      "end_s": 133.708
+    },
+    {
+      "track": "agent",
+      "name": "agent_turn_5",
+      "start_s": 138.964,
+      "end_s": 143.224
+    }
+  ],
+  "stems": {
+    "operator_track": "demo/stems/operator_track.wav",
+    "gemini_live_agent_track": "demo/stems/gemini_live_agent_track.wav"
+  },
   "outbound_audio_placements": [
     {
-      "wav": "turn1_p882_dispense.wav",
-      "startMs": 12026
+      "name": "op_turn1_p882",
+      "wav": "op_turn1_p882.wav",
+      "startMs": 15129,
+      "endMs": 25927
     },
     {
-      "wav": "turn2_m104_breach.wav",
-      "startMs": 34116
+      "name": "op_turn2_m104",
+      "wav": "op_turn2_m104.wav",
+      "startMs": 68643,
+      "endMs": 76578
     },
     {
-      "wav": "turn3_m112_confirm.wav",
-      "startMs": 57195
+      "name": "op_turn3_m112",
+      "wav": "op_turn3_m112.wav",
+      "startMs": 122433,
+      "endMs": 133708
     }
   ]
 }

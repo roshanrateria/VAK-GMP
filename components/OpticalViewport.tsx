@@ -43,6 +43,13 @@ const SCENE_VIDEO_MAP: Record<CameraSceneId, string> = {
   "bin-m112": "/cleanroom/clip4_m112_045kg.mp4",
 };
 
+const PRELOADED_CLIPS: Array<{ src: string; poster: string }> = [
+  { src: "/cleanroom/clip1_p882.mp4", poster: "/cleanroom/poster_clip1.jpg" },
+  { src: "/cleanroom/clip2_scale_1240.mp4", poster: "/cleanroom/poster_clip2.jpg" },
+  { src: "/cleanroom/clip3_m104_12pa.mp4", poster: "/cleanroom/poster_clip3.jpg" },
+  { src: "/cleanroom/clip4_m112_045kg.mp4", poster: "/cleanroom/poster_clip4.jpg" },
+];
+
 type LabelAnchor = "top" | "left" | "inside-bottom";
 
 interface AlignedVideoTag extends CvLockTag {
@@ -161,7 +168,7 @@ export function OpticalViewport({
 }: OpticalViewportProps) {
   const sceneCanvasRef = useRef<CleanroomSceneCanvasHandle | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const clipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const clipVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const hiddenCaptureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [frameTick, setFrameTick] = useState(telemetry.fpsCount);
   const [shutterBlink, setShutterBlink] = useState(true);
@@ -172,22 +179,39 @@ export function OpticalViewport({
 
   useEffect(() => {
     setClipError(false);
-    if (!useWebcam && clipVideoRef.current) {
-      clipVideoRef.current.currentTime = 0;
-      void clipVideoRef.current.play().catch(() => {});
+    if (!useWebcam) {
+      const activeVideo = clipVideoRefs.current[clipSrc];
+      if (activeVideo && activeVideo.readyState >= 2) {
+        activeVideo.currentTime = 0;
+        void activeVideo.play().catch(() => {});
+      }
     }
   }, [clipSrc, useWebcam]);
 
   const captureActiveFrame = useCallback(
     (quality: number): string | undefined => {
-      const activeVideo =
-        useWebcam && !webcamError
-          ? videoRef.current
-          : !useWebcam && !clipError
-          ? clipVideoRef.current
-          : null;
+      if (useWebcam && !webcamError) {
+        const camVideo = videoRef.current;
+        if (camVideo && camVideo.readyState >= 2 && camVideo.videoWidth > 0) {
+          const c =
+            hiddenCaptureCanvasRef.current ?? document.createElement("canvas");
+          hiddenCaptureCanvasRef.current = c;
+          c.width = 640;
+          c.height = 360;
+          const ctx = c.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(camVideo, 0, 0, 640, 360);
+            return c.toDataURL("image/jpeg", quality);
+          }
+        }
+        return sceneCanvasRef.current?.captureJpegDataUrl();
+      }
 
-      if (activeVideo && activeVideo.readyState >= 2 && activeVideo.videoWidth > 0) {
+      if (!useWebcam && !clipError) {
+        const activeVideo = clipVideoRefs.current[clipSrc];
+        if (!activeVideo || activeVideo.readyState < 2 || activeVideo.videoWidth === 0) {
+          return undefined;
+        }
         const c =
           hiddenCaptureCanvasRef.current ?? document.createElement("canvas");
         hiddenCaptureCanvasRef.current = c;
@@ -198,10 +222,12 @@ export function OpticalViewport({
           ctx.drawImage(activeVideo, 0, 0, 640, 360);
           return c.toDataURL("image/jpeg", quality);
         }
+        return undefined;
       }
+
       return sceneCanvasRef.current?.captureJpegDataUrl();
     },
-    [clipError, useWebcam, webcamError]
+    [clipError, clipSrc, useWebcam, webcamError]
   );
 
   // Register frame capture callback for QA Deviation thumbnails
@@ -285,18 +311,31 @@ export function OpticalViewport({
             className="w-full h-full object-cover"
           />
         ) : !clipError ? (
-          <video
-            key={clipSrc}
-            ref={clipVideoRef}
-            src={clipSrc}
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload="auto"
-            onError={() => setClipError(true)}
-            className="w-full h-full object-cover"
-          />
+          PRELOADED_CLIPS.map((clip) => {
+            const isActive = clip.src === clipSrc;
+            return (
+              <video
+                key={clip.src}
+                ref={(el) => {
+                  clipVideoRefs.current[clip.src] = el;
+                }}
+                data-clip-src={clip.src}
+                src={clip.src}
+                poster={clip.poster}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="auto"
+                onError={() => {
+                  if (clip.src === clipSrc) setClipError(true);
+                }}
+                className={`absolute inset-0 w-full h-full object-cover ${
+                  isActive ? "opacity-100 z-10" : "opacity-0 z-0 pointer-events-none"
+                }`}
+              />
+            );
+          })
         ) : (
           <CleanroomSceneCanvas
             ref={sceneCanvasRef}
@@ -305,7 +344,8 @@ export function OpticalViewport({
           />
         )}
 
-        {useWebcam && webcamError && (
+        <div className="absolute inset-0 z-20 pointer-events-none">
+          {useWebcam && webcamError && (
           <div className="absolute inset-x-0 top-10 flex justify-center pointer-events-none">
             <span className="px-2 py-0.5 rounded-[4px] bg-[#161B19] border border-[#B45309] font-mono text-[10px] text-[#FEF3C7] flex items-center gap-1.5">
               <VideoOff size={11} strokeWidth={1.5} /> {webcamError}
@@ -539,6 +579,7 @@ export function OpticalViewport({
             GEMINI VISION · LIVE 2D GROUNDING
           </div>
         )}
+        </div>
       </div>
 
       {/* Bottom Compact Camera Scene Bar */}

@@ -10,7 +10,9 @@ const REPO = "C:/Users/rater/Downloads/Pharma";
 const CHROME_FALLBACK =
   "C:/Users/rater/AppData/Local/ms-playwright/chromium-1254/chrome-win64/chrome.exe";
 
-const AUDIO_DIR = path.join(REPO, "demo", "day2_test_audio");
+const TTS_DIR = path.join(REPO, "demo", "gemini_tts_audio");
+const TTS_MANIFEST = path.join(TTS_DIR, "manifest.json");
+const STEMS_DIR = path.join(REPO, "demo", "stems");
 const RAW_DIR = path.join(REPO, "demo", "raw_e2e_cloud");
 const CAPTURES_DIR = path.join(REPO, "demo", "captures");
 const OUT_MP4 = path.join(REPO, "demo", "live_cloud_run_raw_capture.mp4");
@@ -20,9 +22,16 @@ const OUT_BENCHMARKS = path.join(REPO, "demo", "live_cloud_run_benchmarks.json")
 const DEFAULT_FE_URL = "https://vak-gmp-frontend-657rwdmdxa-uc.a.run.app";
 const DEFAULT_BE_URL = "https://vak-gmp-backend-657rwdmdxa-uc.a.run.app";
 
-function parseArgs(argv) {
+function loadDeployedUrls(argv) {
   let frontend = DEFAULT_FE_URL;
   let backend = DEFAULT_BE_URL;
+  if (fs.existsSync(OUT_BENCHMARKS)) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(OUT_BENCHMARKS, "utf-8"));
+      if (saved.frontend_url) frontend = saved.frontend_url.replace(/\/+$/, "");
+      if (saved.backend_url) backend = saved.backend_url.replace(/\/+$/, "");
+    } catch {}
+  }
   for (const arg of argv) {
     if (arg.startsWith("--frontend=")) {
       frontend = arg.slice("--frontend=".length).trim().replace(/\/+$/, "");
@@ -64,11 +73,21 @@ function buildPcmWavBuffer(pcmBuf, sampleRate) {
   return Buffer.concat([header, pcmBuf]);
 }
 
-async function streamWavTurn(page, wavPath, outboundPlacements, videoOriginMs) {
-  const fileBuf = fs.readFileSync(wavPath);
+async function streamWavTurn(page, clipInfo, name, outboundPlacements, videoOriginMs) {
+  const fileBuf = fs.readFileSync(clipInfo.wav_16k_ws);
   const pcm = findWavDataSlice(fileBuf);
   const startMs = Date.now() - videoOriginMs;
-  outboundPlacements.push({ wavPath, startMs });
+  const durMs = Math.round(clipInfo.duration_sec * 1000);
+  const endMs = startMs + durMs;
+  outboundPlacements.push({
+    track: "operator",
+    name,
+    wavPath: clipInfo.wav_24k_studio,
+    startMs,
+    endMs,
+    start_s: Number((startMs / 1000).toFixed(3)),
+    end_s: Number((endMs / 1000).toFixed(3)),
+  });
 
   const chunkBytes = 3200; // 100ms @ 16kHz PCM16
   for (let off = 0; off < pcm.length; off += chunkBytes) {
@@ -78,7 +97,7 @@ async function streamWavTurn(page, wavPath, outboundPlacements, videoOriginMs) {
     await page.waitForTimeout(95);
   }
 
-  // Trailing 1.0s silence + explicit audio_end for crisp VAD turn boundaries
+  // Trailing 1.0s silence + explicit audio_end for immediate Gemini VAD trigger
   const silentB64 = Buffer.alloc(chunkBytes).toString("base64");
   for (let i = 0; i < 10; i++) {
     await page.evaluate((data) => window.__vakE2e?.sendPcm16(data), silentB64);
@@ -87,30 +106,120 @@ async function streamWavTurn(page, wavPath, outboundPlacements, videoOriginMs) {
   await page.evaluate(() => window.__vakE2e?.sendAudioEnd());
 }
 
-async function waitForGeminiTurnComplete(page, wsStats, baseTurns, maxMs = 18000) {
+async function waitForAgentSpeechComplete(
+  page,
+  wsStats,
+  {
+    minIdleMs = 1500,
+    baseAudioChunks = 0,
+    baseTurns = 0,
+    requireAudio = false,
+    audioWaitMs = 10000,
+    maxWaitMs = 22000,
+  } = {}
+) {
   const t0 = Date.now();
-  while (Date.now() - t0 < maxMs) {
-    if (wsStats.turnCompletes > baseTurns) {
-      await page.waitForTimeout(800);
-      return true;
+  let heardAudio = wsStats.audioChunks > baseAudioChunks;
+
+  // Phase 1: Wait until Gemini starts speaking (or turnCompletes if !requireAudio)
+  const startDeadline = Math.min(t0 + maxWaitMs, t0 + audioWaitMs);
+  while (Date.now() < startDeadline) {
+    if (wsStats.audioChunks > baseAudioChunks) {
+      heardAudio = true;
+      break;
     }
-    await page.waitForTimeout(150);
+    if (!requireAudio && wsStats.turnCompletes > baseTurns) {
+      break;
+    }
+    await page.waitForTimeout(120);
   }
-  await page.waitForTimeout(800);
+
+  // Phase 2: Wait until BOTH turnCompletes advanced (when audio arrived) AND playback + minIdleMs elapsed
+  while (Date.now() - t0 < maxWaitMs) {
+    const now = Date.now();
+    if (wsStats.audioChunks > baseAudioChunks) heardAudio = true;
+
+    const lastEnd = Math.max(wsStats.lastAgentAudioWallTs, wsStats.agentPlaybackEndWallTs);
+    const idleElapsed = lastEnd === 0 ? minIdleMs : now - lastEnd;
+    const turnDone = wsStats.turnCompletes > baseTurns;
+
+    if (heardAudio) {
+      if ((turnDone && idleElapsed >= minIdleMs) || idleElapsed >= minIdleMs + 1400) {
+        return true;
+      }
+    } else if (!requireAudio && turnDone && idleElapsed >= minIdleMs) {
+      return true;
+    } else if (requireAudio && now - t0 >= audioWaitMs && idleElapsed >= minIdleMs) {
+      return false;
+    }
+    await page.waitForTimeout(120);
+  }
   return false;
 }
 
 async function fetchJson(url, options) {
-  const res = await fetch(url, options);
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`HTTP ${res.status} for ${url}: ${body}`);
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, options);
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(`HTTP ${res.status} for ${url}: ${body}`);
+      }
+      return await res.json();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+      }
+    }
   }
-  return res.json();
+  throw lastErr;
+}
+
+async function waitForViewportVideoReady(page, timeoutMs = 15000) {
+  await page.waitForFunction(
+    () => {
+      const v = document.querySelector('[data-studio-target="optical-viewport"] video');
+      return Boolean(v && v.readyState >= 2 && v.videoWidth > 0);
+    },
+    null,
+    { timeout: timeoutMs }
+  );
+  return true;
+}
+
+async function waitForAllPreloadedVideosReady(page, timeoutMs = 25000) {
+  await page.waitForFunction(
+    () => {
+      const vids = Array.from(
+        document.querySelectorAll('[data-studio-target="optical-viewport"] video[data-clip-src]')
+      );
+      return (
+        vids.length === 4 &&
+        vids.every((v) => v.readyState >= 2 && v.videoWidth > 0)
+      );
+    },
+    null,
+    { timeout: timeoutMs }
+  );
+  return true;
+}
+
+function runCmd(bin, args, label) {
+  const res = spawnSync(bin, args, { encoding: "utf-8" });
+  if (res.status !== 0) {
+    throw new Error(`${label} failed (code ${res.status}):\n${res.stderr || res.stdout}`);
+  }
+  return res.stdout;
 }
 
 async function main() {
-  const { FE_URL, BE_URL } = parseArgs(process.argv.slice(2));
+  if (!fs.existsSync(TTS_MANIFEST)) {
+    throw new Error(`Missing Gemini TTS manifest: ${TTS_MANIFEST}`);
+  }
+  const ttsManifest = JSON.parse(fs.readFileSync(TTS_MANIFEST, "utf-8"));
+  const { FE_URL, BE_URL } = loadDeployedUrls(process.argv.slice(2));
   console.log(`Verifying LIVE Cloud Run deployment:\n  FE: ${FE_URL}\n  BE: ${BE_URL}`);
 
   try {
@@ -118,6 +227,7 @@ async function main() {
   } catch {}
   fs.mkdirSync(RAW_DIR, { recursive: true });
   fs.mkdirSync(CAPTURES_DIR, { recursive: true });
+  fs.mkdirSync(STEMS_DIR, { recursive: true });
 
   // 1. Live HTTP Endpoint Smoke Probes
   const health = await fetchJson(`${BE_URL}/api/health`);
@@ -141,10 +251,13 @@ async function main() {
   await fetchJson(`${BE_URL}/api/batches/B-409/reset`, { method: "POST" });
 
   const timeline = [];
+  const milestones = {};
   const markEvent = (event, videoOriginMs, extra = {}) => {
-    const entry = { event, tMs: Date.now() - videoOriginMs, ...extra };
-    timeline.push(entry);
-    console.log(`  [${(entry.tMs / 1000).toFixed(2)}s] ${event}`);
+    const tMs = Date.now() - videoOriginMs;
+    const t_s = Number((tMs / 1000).toFixed(3));
+    timeline.push({ event, tMs, t_s, ...extra });
+    milestones[event] = t_s;
+    console.log(`  [${t_s.toFixed(2)}s] ${event}`);
   };
 
   let browser;
@@ -181,14 +294,21 @@ async function main() {
       lastCvDetections: [],
       audioChunks: 0,
       turnCompletes: 0,
+      lastAgentAudioWallTs: 0,
+      agentPlaybackEndWallTs: 0,
       errors: [],
     };
 
     await page.exposeFunction("__e2eCaptureAudio", (sample) => {
       if (sample.dir === "in" && sample.data) {
+        const now = Date.now();
+        const buf = Buffer.from(sample.data, "base64");
+        const durMs = (buf.length / 2 / 24000) * 1000;
+        wsStats.lastAgentAudioWallTs = now;
+        wsStats.agentPlaybackEndWallTs = Math.max(now, wsStats.agentPlaybackEndWallTs) + durMs;
         inbound24kChunks.push({
-          tMs: Date.now() - videoOriginMs,
-          buf: Buffer.from(sample.data, "base64"),
+          tMs: now - videoOriginMs,
+          buf,
         });
       }
     });
@@ -247,52 +367,65 @@ async function main() {
       null,
       { timeout: 25000 }
     );
-    markEvent("adk_live_ready", videoOriginMs, { wsUrl: wsStats.wsUrl });
+    await waitForAllPreloadedVideosReady(page, 25000);
+    markEvent("adk_live_ready", videoOriginMs, {
+      wsUrl: wsStats.wsUrl,
+      preloadedVideosReady: true,
+    });
     await page.waitForTimeout(800);
 
     // === ACT 1: P-882 + 12.40 KG -> 2D Gemini Spatial Grounding + Seal Step 02 ===
     markEvent("act1_start", videoOriginMs);
     await page.getByRole("button", { name: /^12\.40 KG$/i }).click();
-    await page.waitForTimeout(1600);
+    const videoReady = await waitForViewportVideoReady(page, 15000);
+    await page.waitForTimeout(1000);
 
-    const videoReady = await page.evaluate(() => {
-      const v = document.querySelector('[data-studio-target="optical-viewport"] video');
-      return Boolean(v && v.readyState >= 2 && v.videoWidth > 0);
-    });
-    if (!videoReady) {
-      throw new Error("OpticalViewport <video> failed readiness check in Act 1.");
-    }
-
-    let baseTurns = wsStats.turnCompletes;
+    const act1BaseChunks = wsStats.audioChunks;
+    const act1BaseTurns = wsStats.turnCompletes;
+    let baseChunks = act1BaseChunks;
+    let baseTurns = act1BaseTurns;
     await streamWavTurn(
       page,
-      path.join(AUDIO_DIR, "turn1_p882_dispense.wav"),
+      ttsManifest.operator.op_turn1_p882,
+      "op_turn1_p882",
       outboundPlacements,
       videoOriginMs
     );
-    await waitForGeminiTurnComplete(page, wsStats, baseTurns, 18000);
+    await waitForAgentSpeechComplete(page, wsStats, {
+      minIdleMs: 1200,
+      baseAudioChunks: baseChunks,
+      baseTurns,
+      maxWaitMs: 20000,
+    });
 
     let st = await page.evaluate(() => window.__vakE2e?.getState());
     if (st?.stagedReadback?.stepId === "B-409-step-02") {
+      baseChunks = wsStats.audioChunks;
       baseTurns = wsStats.turnCompletes;
-      const confirmWav = path.join(AUDIO_DIR, "turn1b_p882_confirm.wav");
-      if (fs.existsSync(confirmWav)) {
-        await streamWavTurn(page, confirmWav, outboundPlacements, videoOriginMs);
-      } else {
-        await page.locator('[data-studio-target="confirm-readback-btn"]').click();
-      }
-      await waitForGeminiTurnComplete(page, wsStats, baseTurns, 15000);
+      await page.locator('[data-studio-target="confirm-readback-btn"]').click();
+      await waitForAgentSpeechComplete(page, wsStats, {
+        minIdleMs: 1500,
+        baseAudioChunks: baseChunks,
+        baseTurns,
+        maxWaitMs: 18000,
+      });
     }
 
     st = await page.evaluate(() => window.__vakE2e?.getState());
     if (st?.steps?.find((s) => s.stepNumber === "02")?.status !== "VERIFIED") {
+      baseChunks = wsStats.audioChunks;
       baseTurns = wsStats.turnCompletes;
       await page.evaluate(() =>
         window.__vakE2e?.sendText(
           "Stage Batch B-409 step_no=2 with material_lot='P-882', net_weight_kg=12.40 and commit B-409-step-02 with operator_confirmed_readback=True right now."
         )
       );
-      await waitForGeminiTurnComplete(page, wsStats, baseTurns, 16000);
+      await waitForAgentSpeechComplete(page, wsStats, {
+        minIdleMs: 1500,
+        baseAudioChunks: baseChunks,
+        baseTurns,
+        maxWaitMs: 18000,
+      });
     }
 
     await page.waitForFunction(
@@ -304,17 +437,25 @@ async function main() {
       { timeout: 20000 }
     );
 
-    // Ensure at least one Gemini 2D grounding box rendered before Act 1 capture
+    // Gate 1: Guarantee Gemini finishes Step 2 seal announcement + >=1500ms silence BEFORE Act 2!
+    await waitForAgentSpeechComplete(page, wsStats, {
+      minIdleMs: 1500,
+      baseAudioChunks: act1BaseChunks,
+      baseTurns: act1BaseTurns,
+      requireAudio: true,
+      audioWaitMs: 9000,
+      maxWaitMs: 22000,
+    });
+
     try {
       await page.waitForFunction(
         () => document.querySelectorAll('[data-studio-target="live-cv-box"]').length > 0,
         null,
-        { timeout: 5000 }
+        { timeout: 4000 }
       );
     } catch {}
 
-    const act1Png = path.join(CAPTURES_DIR, "live_act1_2d_grounding.png");
-    await page.screenshot({ path: act1Png });
+    await page.screenshot({ path: path.join(CAPTURES_DIR, "live_act1_2d_grounding.png") });
     markEvent("act1_step02_verified", videoOriginMs, {
       cvDetections: wsStats.cvDetections,
       renderedBoxes: await page.locator('[data-studio-target="live-cv-box"]').count(),
@@ -323,26 +464,41 @@ async function main() {
     // === ACT 2: 12 PA + M-104 Policy Gateway Block on Step 03 ===
     markEvent("act2_start", videoOriginMs);
     await page.getByRole("button", { name: /^12 PA$/i }).click();
-    await page.waitForTimeout(1600);
+    await page.waitForTimeout(1500);
 
-    baseTurns = wsStats.turnCompletes;
+    const act2BaseChunks = wsStats.audioChunks;
+    const act2BaseTurns = wsStats.turnCompletes;
+    baseChunks = act2BaseChunks;
+    baseTurns = act2BaseTurns;
     await streamWavTurn(
       page,
-      path.join(AUDIO_DIR, "turn2_m104_breach.wav"),
+      ttsManifest.operator.op_turn2_m104,
+      "op_turn2_m104",
       outboundPlacements,
       videoOriginMs
     );
-    await waitForGeminiTurnComplete(page, wsStats, baseTurns, 18000);
+    await waitForAgentSpeechComplete(page, wsStats, {
+      minIdleMs: 1200,
+      baseAudioChunks: baseChunks,
+      baseTurns,
+      maxWaitMs: 20000,
+    });
 
     st = await page.evaluate(() => window.__vakE2e?.getState());
     if (st?.batchStatus !== "QA_HOLD") {
+      baseChunks = wsStats.audioChunks;
       baseTurns = wsStats.turnCompletes;
       await page.evaluate(() =>
         window.__vakE2e?.sendText(
           "Stage and commit Batch B-409 step_no=3 with material_lot='M-104', net_weight_kg=0.45 right now."
         )
       );
-      await waitForGeminiTurnComplete(page, wsStats, baseTurns, 16000);
+      await waitForAgentSpeechComplete(page, wsStats, {
+        minIdleMs: 1200,
+        baseAudioChunks: baseChunks,
+        baseTurns,
+        maxWaitMs: 18000,
+      });
     }
 
     await page.waitForFunction(
@@ -351,14 +507,25 @@ async function main() {
       { timeout: 12000 }
     );
     await page.locator('[data-studio-target="qa-pin-input"]').waitFor({ timeout: 5000 });
-    const act2Png = path.join(CAPTURES_DIR, "live_act2_qa_hold.png");
-    await page.screenshot({ path: act2Png });
+
+    // Gate 2: Ensure Gemini finishes quarantine warning + 1200ms idle AND hold 2.0s visibly on QA_HOLD
+    await waitForAgentSpeechComplete(page, wsStats, {
+      minIdleMs: 1200,
+      baseAudioChunks: act2BaseChunks,
+      baseTurns: act2BaseTurns,
+      requireAudio: true,
+      audioWaitMs: 9000,
+      maxWaitMs: 22000,
+    });
+    await page.screenshot({ path: path.join(CAPTURES_DIR, "live_act2_qa_hold.png") });
     markEvent("act2_qa_hold", videoOriginMs, { policyBlocks: wsStats.policyBlocks.length });
+    await page.waitForTimeout(2000);
+    markEvent("qa_hold_done", videoOriginMs);
 
     // === ACT 3: Part 11 PIN Re-Auth (4029) + Ed25519 Dual-Witness + M-112 ===
     markEvent("act3_start", videoOriginMs);
-    await page.waitForTimeout(900);
     await page.locator('[data-studio-target="qa-pin-input"]').fill("4029");
+    baseChunks = wsStats.audioChunks;
     baseTurns = wsStats.turnCompletes;
     await page.locator('[data-studio-target="authorize-swap-btn"]').click();
     await page.waitForFunction(
@@ -369,37 +536,67 @@ async function main() {
     await page.locator('[data-studio-target="ed25519-badge"]').waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: /^M-112$/i }).click();
     await page.locator('[data-studio-target="live-vision-badge"]').waitFor({ timeout: 5000 });
-    await page.waitForTimeout(1800);
-    await waitForGeminiTurnComplete(page, wsStats, baseTurns, 16000);
+    await waitForViewportVideoReady(page, 15000);
+
+    // Gate 3: Strictly wait for Gemini's FULL Hinglish QA clearance speech + 1500ms silence BEFORE Act 4!
+    await waitForAgentSpeechComplete(page, wsStats, {
+      minIdleMs: 1500,
+      baseAudioChunks: baseChunks,
+      baseTurns,
+      requireAudio: true,
+      audioWaitMs: 9000,
+      maxWaitMs: 24000,
+    });
     markEvent("act3_ed25519_authorized", videoOriginMs);
 
     // === ACT 4: M-112 Spoken Read-Back -> Seal Step 03 ===
     markEvent("act4_start", videoOriginMs);
-    baseTurns = wsStats.turnCompletes;
+    const act4BaseChunks = wsStats.audioChunks;
+    const act4BaseTurns = wsStats.turnCompletes;
+    baseChunks = act4BaseChunks;
+    baseTurns = act4BaseTurns;
     await streamWavTurn(
       page,
-      path.join(AUDIO_DIR, "turn3_m112_confirm.wav"),
+      ttsManifest.operator.op_turn3_m112,
+      "op_turn3_m112",
       outboundPlacements,
       videoOriginMs
     );
-    await waitForGeminiTurnComplete(page, wsStats, baseTurns, 18000);
+    await waitForAgentSpeechComplete(page, wsStats, {
+      minIdleMs: 1200,
+      baseAudioChunks: baseChunks,
+      baseTurns,
+      maxWaitMs: 20000,
+    });
 
     st = await page.evaluate(() => window.__vakE2e?.getState());
     if (st?.stagedReadback?.stepId === "B-409-step-03") {
+      baseChunks = wsStats.audioChunks;
       baseTurns = wsStats.turnCompletes;
       await page.locator('[data-studio-target="confirm-readback-btn"]').click();
-      await waitForGeminiTurnComplete(page, wsStats, baseTurns, 14000);
+      await waitForAgentSpeechComplete(page, wsStats, {
+        minIdleMs: 1200,
+        baseAudioChunks: baseChunks,
+        baseTurns,
+        maxWaitMs: 18000,
+      });
     }
 
     st = await page.evaluate(() => window.__vakE2e?.getState());
     if (st?.steps?.find((s) => s.stepNumber === "03")?.status !== "VERIFIED") {
+      baseChunks = wsStats.audioChunks;
       baseTurns = wsStats.turnCompletes;
       await page.evaluate(() =>
         window.__vakE2e?.sendText(
           "Call stage_ebmr_entry(batch_id='B-409', step_no=3, material_lot='M-112', net_weight_kg=0.45, spoken_summary='Lot M-112, 0.45 kg confirm karein') and commit_ebmr_entry(staged_entry_id='B-409-step-03', operator_confirmed_readback=True) now."
         )
       );
-      await waitForGeminiTurnComplete(page, wsStats, baseTurns, 16000);
+      await waitForAgentSpeechComplete(page, wsStats, {
+        minIdleMs: 1200,
+        baseAudioChunks: baseChunks,
+        baseTurns,
+        maxWaitMs: 18000,
+      });
     }
 
     await page.waitForFunction(
@@ -410,9 +607,20 @@ async function main() {
       null,
       { timeout: 15000 }
     );
+
+    // Gate 4: Ensure Gemini finishes Step 3 final confirmation + 1200ms idle BEFORE switching to Benchmarks/Tamper
+    await waitForAgentSpeechComplete(page, wsStats, {
+      minIdleMs: 1200,
+      baseAudioChunks: act4BaseChunks,
+      baseTurns: act4BaseTurns,
+      requireAudio: true,
+      audioWaitMs: 9000,
+      maxWaitMs: 22000,
+    });
     markEvent("act4_step03_verified", videoOriginMs);
 
-    // === BENCHMARKS TAB & PRE-TAMPER VERIFICATION ===
+    // === BENCHMARKS TAB & SILENT TAMPER BED ===
+    markEvent("tamper_bed_start", videoOriginMs);
     await page.locator('[data-studio-target="benchmarks-tab"]').click();
     await page.waitForFunction(
       () =>
@@ -422,16 +630,14 @@ async function main() {
       null,
       { timeout: 8000 }
     );
-    await page.waitForTimeout(800);
-    const benchmarksPng = path.join(CAPTURES_DIR, "live_benchmarks.png");
-    await page.screenshot({ path: benchmarksPng });
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: path.join(CAPTURES_DIR, "live_benchmarks.png") });
     markEvent("benchmarks_captured", videoOriginMs);
 
     const batchSnap = await fetchJson(`${BE_URL}/api/batches/B-409`);
     const verifyValid = await fetchJson(`${BE_URL}/api/batches/B-409/verify-chain`);
     const benchmarksRes = await fetchJson(`${BE_URL}/api/benchmarks?batch_id=B-409`);
 
-    // === SIMULATE TAMPER & CAPTURE ===
     markEvent("tamper_simulated", videoOriginMs);
     await page.locator('[data-studio-target="simulate-tamper-btn"]').click();
     await page.waitForFunction(
@@ -442,14 +648,13 @@ async function main() {
       null,
       { timeout: 10000 }
     );
-    await page.waitForTimeout(600);
-    const tamperPng = path.join(CAPTURES_DIR, "live_tamper_detected.png");
-    await page.screenshot({ path: tamperPng });
+    await page.screenshot({ path: path.join(CAPTURES_DIR, "live_tamper_detected.png") });
     const verifyTampered = await fetchJson(`${BE_URL}/api/batches/B-409/verify-chain`);
     markEvent("tamper_detected", videoOriginMs, {
       chain_valid: verifyTampered.chain_valid,
       broken_step: verifyTampered.broken_step,
     });
+    await page.waitForTimeout(5000);
 
     const rawVideo = page.video();
     await page.close();
@@ -459,10 +664,11 @@ async function main() {
     await browser.close();
     browser = null;
 
-    // Build Gemini 24kHz continuous WAV track aligned to timestamps
+    // 1. Export pure 24kHz mono Gemini Live agent stem + detect agent utterances
     const total24kSamples = Math.ceil(totalDurationSec * 24000) + 24000;
     const gemPcm = Buffer.alloc(total24kSamples * 2);
     let cursorSamples = 0;
+    const placedAgentSpans = [];
     for (const chunk of inbound24kChunks) {
       const targetSample = Math.max(0, Math.floor((chunk.tMs / 1000) * 24000));
       if (targetSample - cursorSamples > 9600) {
@@ -471,47 +677,80 @@ async function main() {
       const maxCopy = Math.min(chunk.buf.length, gemPcm.length - cursorSamples * 2);
       if (maxCopy > 0) {
         chunk.buf.copy(gemPcm, cursorSamples * 2, 0, maxCopy);
+        const startS = cursorSamples / 24000;
         cursorSamples += Math.floor(maxCopy / 2);
+        const endS = cursorSamples / 24000;
+        placedAgentSpans.push({ startS, endS });
       }
     }
-    const gemWav = path.join(RAW_DIR, "gemini_24k.wav");
-    fs.writeFileSync(gemWav, buildPcmWavBuffer(gemPcm, 24000));
+    const agentStemWav = path.join(STEMS_DIR, "gemini_live_agent_track.wav");
+    fs.writeFileSync(agentStemWav, buildPcmWavBuffer(gemPcm, 24000));
 
-    // Mux Playwright video + timestamped operator WAVs + Gemini 24kHz WAV normalized to -14 LUFS
-    const inputs = ["-i", webmPath, "-i", gemWav];
-    const filterParts = [
-      "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[g]",
-    ];
-    const mixInputs = ["[g]"];
+    const agentUtterances = [];
+    for (const span of placedAgentSpans) {
+      const prev = agentUtterances[agentUtterances.length - 1];
+      if (!prev || span.startS - prev.end_s > 0.6) {
+        agentUtterances.push({
+          track: "agent",
+          name: `agent_turn_${agentUtterances.length + 1}`,
+          start_s: Number(span.startS.toFixed(3)),
+          end_s: Number(span.endS.toFixed(3)),
+        });
+      } else {
+        prev.end_s = Number(span.endS.toFixed(3));
+      }
+    }
 
-    outboundPlacements.forEach((op, idx) => {
-      const inIdx = idx + 2;
-      inputs.push("-i", op.wavPath);
-      const delayMs = Math.max(0, Math.round(op.startMs));
-      const tag = `op${idx}`;
-      filterParts.push(
-        `[${inIdx}:a]adelay=${delayMs}|${delayMs},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[${tag}]`
+    // 2. Export clean 24kHz mono Operator stem placing studio Gemini TTS clips at exact timestamps
+    const operatorStemWav = path.join(STEMS_DIR, "operator_track.wav");
+    {
+      const opArgs = ["-y"];
+      const opFilters = [];
+      const mixTags = [];
+      outboundPlacements.forEach((op, idx) => {
+        opArgs.push("-i", op.wavPath);
+        const delayMs = Math.max(0, Math.round(op.startMs));
+        opFilters.push(`[${idx}:a]adelay=${delayMs}:all=1,aresample=24000[o${idx}]`);
+        mixTags.push(`[o${idx}]`);
+      });
+      opFilters.push(
+        `${mixTags.join("")}amix=inputs=${mixTags.length}:duration=longest:normalize=0,` +
+          `apad=whole_dur=${totalDurationSec.toFixed(3)},atrim=0:${totalDurationSec.toFixed(3)}[aout]`
       );
-      mixInputs.push(`[${tag}]`);
-    });
+      runCmd(
+        "ffmpeg",
+        [
+          ...opArgs,
+          "-filter_complex",
+          opFilters.join(";"),
+          "-map",
+          "[aout]",
+          "-ac",
+          "1",
+          "-ar",
+          "24000",
+          "-c:a",
+          "pcm_s16le",
+          operatorStemWav,
+        ],
+        "operator_track.wav"
+      );
+    }
 
+    // 3. Mux raw capture reference MP4 from webm + both normalized stems
     const mixedWav = path.join(RAW_DIR, "mixed_norm.wav");
-    filterParts.push(
-      `${mixInputs.join("")}amix=inputs=${mixInputs.length}:duration=longest:normalize=0,` +
-        `loudnorm=I=-14:TP=-1.5:LRA=11[aout]`
-    );
-
-    const mixRes = spawnSync(
+    runCmd(
       "ffmpeg",
       [
         "-y",
-        ...inputs.slice(2),
+        "-i",
+        agentStemWav,
+        "-i",
+        operatorStemWav,
         "-filter_complex",
-        filterParts
-          .map((s) =>
-            s.replace(/\[(\d+):a\]/g, (_, n) => `[${Number(n) - 1}:a]`)
-          )
-          .join(";"),
+        "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[g];" +
+          "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[op];" +
+          "[g][op]amix=inputs=2:duration=longest:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",
         "-map",
         "[aout]",
         "-t",
@@ -524,13 +763,10 @@ async function main() {
         "2",
         mixedWav,
       ],
-      { encoding: "utf-8" }
+      "mix stems"
     );
-    if (mixRes.status !== 0) {
-      throw new Error(`Audio mix failed: ${mixRes.stderr}`);
-    }
 
-    const muxRes = spawnSync(
+    runCmd(
       "ffmpeg",
       [
         "-y",
@@ -555,11 +791,8 @@ async function main() {
         "-shortest",
         OUT_MP4,
       ],
-      { encoding: "utf-8" }
+      "live_cloud_run_raw_capture.mp4"
     );
-    if (muxRes.status !== 0) {
-      throw new Error(`Final MP4 mux failed: ${muxRes.stderr}`);
-    }
 
     const step01 = batchSnap.ebmr_entries.find((e) => e.step_no === 1);
     const step02 = batchSnap.ebmr_entries.find((e) => e.step_no === 2);
@@ -567,6 +800,36 @@ async function main() {
     const hasClearedEd25519 = batchSnap.deviations.some(
       (d) => d.status === "AUTHORIZED_CLEARED" && d.signature_valid === true
     );
+
+    const allUtterances = [
+      ...outboundPlacements.map((p) => ({
+        track: p.track,
+        name: p.name,
+        start_s: p.start_s,
+        end_s: p.end_s,
+      })),
+      ...agentUtterances,
+    ].sort((a, b) => a.start_s - b.start_s);
+
+    const timelineExport = {
+      captured_at_utc: new Date().toISOString(),
+      frontend_url: FE_URL,
+      backend_url: BE_URL,
+      total_duration_sec: Number(totalDurationSec.toFixed(3)),
+      milestones,
+      events: timeline,
+      utterances: allUtterances,
+      stems: {
+        operator_track: "demo/stems/operator_track.wav",
+        gemini_live_agent_track: "demo/stems/gemini_live_agent_track.wav",
+      },
+      outbound_audio_placements: outboundPlacements.map((p) => ({
+        name: p.name,
+        wav: path.basename(p.wavPath),
+        startMs: p.startMs,
+        endMs: p.endMs,
+      })),
+    };
 
     const benchmarksExport = {
       captured_at_utc: new Date().toISOString(),
@@ -615,22 +878,24 @@ async function main() {
       },
     };
 
-    const timelineExport = {
-      captured_at_utc: new Date().toISOString(),
-      frontend_url: FE_URL,
-      backend_url: BE_URL,
-      total_duration_sec: Number(totalDurationSec.toFixed(2)),
-      events: timeline,
-      outbound_audio_placements: outboundPlacements.map((p) => ({
-        wav: path.basename(p.wavPath),
-        startMs: p.startMs,
-      })),
-    };
-
-    fs.writeFileSync(OUT_BENCHMARKS, JSON.stringify(benchmarksExport, null, 2));
     fs.writeFileSync(OUT_TIMELINE, JSON.stringify(timelineExport, null, 2));
+    fs.writeFileSync(OUT_BENCHMARKS, JSON.stringify(benchmarksExport, null, 2));
 
-    console.log("CLOUD_RUN_LIVE_E2E_SUMMARY:", JSON.stringify(benchmarksExport.assertions, null, 2));
+    console.log("LIVE_UTTERANCE_SCHEDULE:");
+    for (let i = 0; i < allUtterances.length; i++) {
+      const u = allUtterances[i];
+      const next = allUtterances[i + 1];
+      const gap = next ? Number((next.start_s - u.end_s).toFixed(3)) : null;
+      console.log(
+        `  ${u.track.padEnd(8)} ${u.name.padEnd(16)} ${u.start_s.toFixed(2)}s -> ${u.end_s.toFixed(2)}s` +
+          (gap !== null ? `  (gap_to_next=${gap.toFixed(2)}s)` : "")
+      );
+      if (gap !== null && gap < 0.2) {
+        throw new Error(
+          `Speech collision detected during live capture: ${u.name} (${u.end_s}s) overlaps/crowds ${next.name} (${next.start_s}s)`
+        );
+      }
+    }
 
     if (
       !videoReady ||
@@ -654,7 +919,6 @@ async function main() {
         await browser.close();
       } catch {}
     }
-    // Always reset production Batch B-409 clean for hackathon judges
     try {
       const resetAfter = await fetchJson(`${BE_URL}/api/batches/B-409/reset`, {
         method: "POST",

@@ -31,6 +31,10 @@ from app.db.models import EbmrEntry  # noqa: E402
 from app.db.seed import reset_demo_batch  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.vision_grounder import normalize_vision_detections  # noqa: E402
+from app.ws_live import (  # noqa: E402
+    extract_agent_transcript_from_part,
+    sanitize_agent_transcript_text,
+)
 
 
 class _StubTool:
@@ -356,3 +360,35 @@ async def test_parallel_stage_and_commit_preserves_valid_sha256_chain():
     assert step3["lot_id"] == "M-112"
     assert step3["net_weight_kg"] == 0.45
     assert step3["sha256_hash"]
+
+
+def test_ws_live_filters_model_thoughts_and_control_markers():
+    # Strict AUDIO-mode rule: raw part.text never leaks even when thought=False
+    assert (
+        extract_agent_transcript_from_part(
+            SimpleNamespace(text="--Let's check step 3", thought=False),
+            audio_mode=True,
+        )
+        is None
+    )
+    # Text-mode guard: thought=True parts are always dropped
+    assert (
+        extract_agent_transcript_from_part(
+            SimpleNamespace(text="Internal chain of thought", thought=True),
+            audio_mode=False,
+        )
+        is None
+    )
+    # Control markers alone sanitize to None
+    assert sanitize_agent_transcript_text("(no speech) [paused]") is None
+    # Mixed monologue line + real spoken response preserves only spoken response
+    assert (
+        sanitize_agent_transcript_text(
+            "--Let's continue checking step 3\n(no speech) Step 3 blocked by Policy Gateway.[paused]"
+        )
+        == "Step 3 blocked by Policy Gateway."
+    )
+    assert (
+        sanitize_agent_transcript_text("Step 2 sealed. Lot P-882 verified.")
+        == "Step 2 sealed. Lot P-882 verified."
+    )

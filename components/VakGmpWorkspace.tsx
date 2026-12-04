@@ -83,6 +83,7 @@ export function VakGmpWorkspace() {
     OPERATOR?: string;
     "VAK-GMP"?: string;
   }>({});
+  const lastSceneSwitchTsRef = useRef<number>(0);
 
   const directorRef = useRef<DemoDirector | null>(null);
   if (!directorRef.current) {
@@ -299,6 +300,7 @@ export function VakGmpWorkspace() {
         }));
       },
       onCvDetections: (detections: LiveCvDetection[]) => {
+        if (Date.now() - lastSceneSwitchTsRef.current < 900) return;
         setState((prev) =>
           prev.mode === "LIVE" ? { ...prev, liveDetections: detections } : prev
         );
@@ -412,6 +414,7 @@ export function VakGmpWorkspace() {
   }, []);
 
   const handleSelectScene = useCallback((scene: CameraSceneId) => {
+    lastSceneSwitchTsRef.current = Date.now();
     const pressure = scene === "pressure-12pa" ? 12.0 : 16.8;
     setState((prev) => ({
       ...prev,

@@ -36,10 +36,17 @@ presentation/audit_slides/
 cam.mp4
 new_demo.mp4
 demo/day2_test_audio/
+demo/gemini_tts_audio/
+demo/stems/
 demo/raw_e2e/
 demo/day2_live_e2e_test.mp4
 demo/day3_live_e2e_test.mp4
 demo/live_cloud_run_raw_capture.mp4
 demo/VAK-GMP_Proposed_Solution_Demo.mp4
+demo/VAK-GMP_Final_Prototype_Demo.mp4
+demo/final_video_tmp/
+demo/final_video_audit/
+demo/studio-slides/node_modules/
+demo/studio-slides/dist/
 presentation/*.pptx
 presentation/assets/template/_raw_*.png

@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import time
 from datetime import datetime
 from typing import Any
@@ -26,6 +27,44 @@ from app.services.session_hub import session_hub
 from app.services.vision_grounder import detect_cleanroom_boxes
 
 PCM_SPEECH_RMS_THRESHOLD = 450.0
+
+_THOUGHT_TAG_RE = re.compile(r"<thought>.*?</thought>", re.IGNORECASE | re.DOTALL)
+_CONTROL_MARKER_RE = re.compile(
+    r"(\(\s*no\s+speech\s*\)|\[\s*paused\s*\]|\[\s*inaudible\s*\]|\[\s*noise\s*\]|\[\s*silence\s*\])",
+    re.IGNORECASE,
+)
+_MONOLOGUE_LINE_RE = re.compile(
+    r"^\s*(?:--|thinking process\s*:|\*\*thought\b|thought\s*:).*$",
+    re.IGNORECASE,
+)
+
+
+def sanitize_agent_transcript_text(text: str | None) -> str | None:
+    """Strip internal reasoning lines and speech control artifacts from live transcripts."""
+    if not text:
+        return None
+    cleaned = _THOUGHT_TAG_RE.sub(" ", str(text))
+    cleaned = _CONTROL_MARKER_RE.sub(" ", cleaned)
+    kept_lines: list[str] = []
+    for raw_line in cleaned.splitlines():
+        if _MONOLOGUE_LINE_RE.match(raw_line):
+            continue
+        stripped = raw_line.strip()
+        if stripped:
+            kept_lines.append(stripped)
+    collapsed = re.sub(r"\s+", " ", " ".join(kept_lines)).strip()
+    return collapsed or None
+
+
+def extract_agent_transcript_from_part(
+    part: Any, *, audio_mode: bool = True
+) -> str | None:
+    """Extract fallback text from a model content part, strictly disabled in AUDIO mode."""
+    if audio_mode:
+        return None
+    if getattr(part, "thought", False):
+        return None
+    return sanitize_agent_transcript_text(getattr(part, "text", None))
 
 
 def _pcm16_rms(pcm_bytes: bytes) -> float:
@@ -345,31 +384,39 @@ async def live_websocket_endpoint(
                     await safe_send_json({"type": "barge_in", "interrupted": True})
 
                 if event.input_transcription and event.input_transcription.text:
+                    cleaned_input = sanitize_agent_transcript_text(
+                        event.input_transcription.text
+                    )
                     if (
                         bool(event.input_transcription.finished)
                         or turn_state["ttfa_anchor_ts"] is None
                     ):
                         turn_state["ttfa_anchor_ts"] = time.perf_counter()
-                    await safe_send_json(
-                        {
-                            "type": "transcript",
-                            "speaker": "OPERATOR",
-                            "text": event.input_transcription.text,
-                            "finished": bool(event.input_transcription.finished),
-                            "languageTag": "HI-EN",
-                        }
-                    )
+                    if cleaned_input:
+                        await safe_send_json(
+                            {
+                                "type": "transcript",
+                                "speaker": "OPERATOR",
+                                "text": cleaned_input,
+                                "finished": bool(event.input_transcription.finished),
+                                "languageTag": "HI-EN",
+                            }
+                        )
 
                 if event.output_transcription and event.output_transcription.text:
-                    await safe_send_json(
-                        {
-                            "type": "transcript",
-                            "speaker": "VAK-GMP",
-                            "text": event.output_transcription.text,
-                            "finished": bool(event.output_transcription.finished),
-                            "languageTag": "HI-EN",
-                        }
+                    cleaned_output = sanitize_agent_transcript_text(
+                        event.output_transcription.text
                     )
+                    if cleaned_output:
+                        await safe_send_json(
+                            {
+                                "type": "transcript",
+                                "speaker": "VAK-GMP",
+                                "text": cleaned_output,
+                                "finished": bool(event.output_transcription.finished),
+                                "languageTag": "HI-EN",
+                            }
+                        )
 
                 for call in event.get_function_calls() or []:
                     if turn_state["tool_turn_start_perf"] is None:
@@ -472,20 +519,27 @@ async def live_websocket_endpoint(
                                 "toolTurnLatencyMs": turn_state["tool_turn_latency_ms"],
                             }
                         )
-                    elif (
-                        getattr(part, "text", None)
-                        and not getattr(part, "thought", False)
-                        and not event.output_transcription
-                    ):
-                        await safe_send_json(
-                            {
-                                "type": "transcript",
-                                "speaker": "VAK-GMP",
-                                "text": part.text,
-                                "finished": not bool(event.partial),
-                                "languageTag": "HI-EN",
-                            }
+                    else:
+                        audio_mode = types.Modality.AUDIO in (
+                            run_config.response_modalities or []
                         )
+                        fallback_text = (
+                            None
+                            if event.output_transcription
+                            else extract_agent_transcript_from_part(
+                                part, audio_mode=audio_mode
+                            )
+                        )
+                        if fallback_text:
+                            await safe_send_json(
+                                {
+                                    "type": "transcript",
+                                    "speaker": "VAK-GMP",
+                                    "text": fallback_text,
+                                    "finished": not bool(event.partial),
+                                    "languageTag": "HI-EN",
+                                }
+                            )
 
                 if event.turn_complete:
                     turn_state["ttfa_anchor_ts"] = None
