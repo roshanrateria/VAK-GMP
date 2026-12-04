@@ -39,6 +39,7 @@ demo/day2_test_audio/
 demo/raw_e2e/
 demo/day2_live_e2e_test.mp4
 demo/day3_live_e2e_test.mp4
+demo/live_cloud_run_raw_capture.mp4
 demo/VAK-GMP_Proposed_Solution_Demo.mp4
 presentation/*.pptx
 presentation/assets/template/_raw_*.png

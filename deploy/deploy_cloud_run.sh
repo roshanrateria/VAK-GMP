@@ -29,10 +29,31 @@ VERTEX_SEARCH_LOCATION="${VERTEX_SEARCH_LOCATION:-$(get_dotenv_val VERTEX_SEARCH
 VERTEX_SEARCH_LOCATION="${VERTEX_SEARCH_LOCATION:-global}"
 GOOGLE_API_KEY="${GOOGLE_API_KEY:-$(get_dotenv_val GOOGLE_API_KEY)}"
 GOOGLE_API_KEY_SECRET="${GOOGLE_API_KEY_SECRET:-}"
+GEMINI_VISION_MODEL="${GEMINI_VISION_MODEL:-$(get_dotenv_val GEMINI_VISION_MODEL)}"
+GEMINI_VISION_MODEL="${GEMINI_VISION_MODEL:-gemini-2.5-flash}"
+
+echo "Enabling required Google Cloud APIs & Vertex/Discovery Engine IAM..."
+gcloud services enable \
+  run.googleapis.com \
+  cloudbuild.googleapis.com \
+  aiplatform.googleapis.com \
+  discoveryengine.googleapis.com \
+  --project "${PROJECT_ID}"
+
+PROJECT_NUMBER="$(gcloud projects describe "${PROJECT_ID}" --format 'value(projectNumber)' 2>/dev/null || true)"
+if [[ -n "${PROJECT_NUMBER}" ]]; then
+  RUNTIME_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+  for role in roles/aiplatform.user roles/discoveryengine.viewer; do
+    gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+      --member="serviceAccount:${RUNTIME_SA}" \
+      --role="${role}" \
+      --quiet >/dev/null || echo "WARN: Could not bind ${role} to ${RUNTIME_SA}"
+  done
+fi
 
 echo "Deploying VAK-GMP to Cloud Run project=${PROJECT_ID} region=${REGION} ..."
 
-ENV_VARS="GEMINI_LIVE_MODEL=gemini-3.8-live,GEMINI_LIVE_VOICE=Aoede,GOOGLE_GENAI_USE_VERTEXAI=${USE_VERTEX},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=${REGION},VERTEX_SEARCH_LOCATION=${VERTEX_SEARCH_LOCATION},MAX_LIVE_SESSION_SECONDS=300"
+ENV_VARS="GEMINI_LIVE_MODEL=gemini-3.8-live,GEMINI_VISION_MODEL=${GEMINI_VISION_MODEL},GEMINI_LIVE_VOICE=Aoede,GOOGLE_GENAI_USE_VERTEXAI=${USE_VERTEX},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=${REGION},VERTEX_SEARCH_LOCATION=${VERTEX_SEARCH_LOCATION},MAX_LIVE_SESSION_SECONDS=300"
 if [[ -n "${VERTEX_DATASTORE_ID}" ]]; then
   ENV_VARS="${ENV_VARS},VERTEX_DATASTORE_ID=${VERTEX_DATASTORE_ID}"
 fi
@@ -47,6 +68,7 @@ DEPLOY_ARGS=(
   --region "${REGION}"
   --allow-unauthenticated
   --session-affinity
+  --no-use-http2
   --timeout=3600
   --min-instances=0
   --max-instances=1

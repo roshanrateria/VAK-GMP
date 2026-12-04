@@ -1,0 +1,401 @@
+{
+  "captured_at_utc": "2026-12-04T16:12:46.970Z",
+  "environment": "Google Cloud Run (us-central1)",
+  "frontend_url": "https://vak-gmp-frontend-657rwdmdxa-uc.a.run.app",
+  "backend_url": "https://vak-gmp-backend-657rwdmdxa-uc.a.run.app",
+  "wss_url": "wss://vak-gmp-backend-657rwdmdxa-uc.a.run.app/ws/live/vak-b409-mx96l1ye?batch_id=B-409",
+  "health": {
+    "status": "ok",
+    "app_name": "vak_gmp_live",
+    "provider": "ai_studio",
+    "provider_configured": true,
+    "model": "gemini-3.8-live",
+    "sop_source": "vertex_ai_search",
+    "max_live_session_seconds": 300,
+    "adk_agent": "vak_gmp_live_agent",
+    "tools": [
+      "verify_lot_inventory",
+      "check_cleanroom_telemetry",
+      "query_gmp_sop",
+      "stage_ebmr_entry",
+      "commit_ebmr_entry",
+      "trigger_qa_deviation"
+    ]
+  },
+  "runtime_config": {
+    "httpUrl": "https://vak-gmp-backend-657rwdmdxa-uc.a.run.app",
+    "wsUrl": "wss://vak-gmp-backend-657rwdmdxa-uc.a.run.app/ws/live"
+  },
+  "assertions": {
+    "sessionReady": true,
+    "videoReady": true,
+    "cvDetectionsReceived": 16,
+    "ttfaObservedMs": [
+      810,
+      865,
+      1378
+    ],
+    "toolTurnLatenciesMs": [],
+    "policyBlocked": true,
+    "deviations": [
+      "DEV-2026-0891:AUTHORIZED_CLEARED:ed25519=true:fp=undefined"
+    ],
+    "batchPreTamperStatus": "IN_PROGRESS",
+    "step01Status": "VERIFIED",
+    "step02Status": "VERIFIED",
+    "step02Sha256": "44dfaa152b39b2548b05c0a711e8c81ba327fa1477713f1d8db2810d2f0c2d2c",
+    "step03Status": "VERIFIED",
+    "step03Sha256": "f49733659a0a189b8e47e8558d75ea61651579fa343918938faa8e7ee3d0673a",
+    "preTamperChainValid": true,
+    "preTamperVerifiedSteps": 3,
+    "postTamperChainValid": false,
+    "audioChunksReceived": 69
+  },
+  "benchmarks_api": {
+    "batch_id": "B-409",
+    "total_samples": 10,
+    "metrics": {
+      "audio_ttfa_ms": {
+        "samples": 3,
+        "p50": 865,
+        "p95": 1326.7,
+        "min": 810,
+        "max": 1378,
+        "last": 1378,
+        "unit": "ms"
+      },
+      "policy_intercept_ms": {
+        "samples": 1,
+        "p50": 52,
+        "p95": 52,
+        "min": 52,
+        "max": 52,
+        "last": 52,
+        "unit": "ms"
+      },
+      "erp_scada_tool_ms": {
+        "samples": 3,
+        "p50": 6,
+        "p95": 8.7,
+        "min": 4,
+        "max": 9,
+        "last": 4,
+        "unit": "ms"
+      },
+      "dual_witness_signoff_s": {
+        "samples": 1,
+        "p50": 2,
+        "p95": 2,
+        "min": 2,
+        "max": 2,
+        "last": 2,
+        "unit": "s"
+      },
+      "alcoa_commit_delta_ms": {
+        "samples": 2,
+        "p50": 5,
+        "p95": 5.9,
+        "min": 4,
+        "max": 6,
+        "last": 4,
+        "unit": "ms"
+      }
+    },
+    "recent_runs": [
+      {
+        "id": 10,
+        "batch_id": "B-409",
+        "session_id": "vak-b409-mx96l1ye",
+        "metric_name": "audio_ttfa_ms",
+        "value": 1378,
+        "unit": "ms",
+        "meta": {
+          "tool_turn_latency_ms": null
+        },
+        "created_at": "2026-12-04T16:12:35Z"
+      },
+      {
+        "id": 9,
+        "batch_id": "B-409",
+        "session_id": null,
+        "metric_name": "alcoa_commit_delta_ms",
+        "value": 4,
+        "unit": "ms",
+        "meta": {
+          "step_no": 3,
+          "entry_id": "B-409-step-03"
+        },
+        "created_at": "2026-12-04T16:12:33Z"
+      },
+      {
+        "id": 8,
+        "batch_id": "B-409",
+        "session_id": null,
+        "metric_name": "erp_scada_tool_ms",
+        "value": 4,
+        "unit": "ms",
+        "meta": {
+          "tool": "verify_lot_inventory",
+          "status": "OK"
+        },
+        "created_at": "2026-12-04T16:12:32Z"
+      },
+      {
+        "id": 7,
+        "batch_id": "B-409",
+        "session_id": null,
+        "metric_name": "dual_witness_signoff_s",
+        "value": 2,
+        "unit": "s",
+        "meta": {
+          "deviation_id": "DEV-2026-0891",
+          "decision": "AUTHORIZE_LOT_SWAP"
+        },
+        "created_at": "2026-12-04T16:12:12Z"
+      },
+      {
+        "id": 6,
+        "batch_id": "B-409",
+        "session_id": "vak-b409-mx96l1ye",
+        "metric_name": "audio_ttfa_ms",
+        "value": 865,
+        "unit": "ms",
+        "meta": {
+          "tool_turn_latency_ms": null
+        },
+        "created_at": "2026-12-04T16:12:10Z"
+      },
+      {
+        "id": 5,
+        "batch_id": "B-409",
+        "session_id": null,
+        "metric_name": "policy_intercept_ms",
+        "value": 52,
+        "unit": "ms",
+        "meta": {
+          "code": "QUARANTINED_LOT_BLOCKED",
+          "lot_id": "M-104"
+        },
+        "created_at": "2026-12-04T16:12:10Z"
+      },
+      {
+        "id": 4,
+        "batch_id": "B-409",
+        "session_id": null,
+        "metric_name": "erp_scada_tool_ms",
+        "value": 6,
+        "unit": "ms",
+        "meta": {
+          "tool": "check_cleanroom_telemetry",
+          "status": "WARNING"
+        },
+        "created_at": "2026-12-04T16:12:10Z"
+      },
+      {
+        "id": 3,
+        "batch_id": "B-409",
+        "session_id": "vak-b409-mx96l1ye",
+        "metric_name": "audio_ttfa_ms",
+        "value": 810,
+        "unit": "ms",
+        "meta": {
+          "tool_turn_latency_ms": null
+        },
+        "created_at": "2026-12-04T16:11:51Z"
+      },
+      {
+        "id": 2,
+        "batch_id": "B-409",
+        "session_id": null,
+        "metric_name": "alcoa_commit_delta_ms",
+        "value": 6,
+        "unit": "ms",
+        "meta": {
+          "step_no": 2,
+          "entry_id": "B-409-step-02"
+        },
+        "created_at": "2026-12-04T16:11:50Z"
+      },
+      {
+        "id": 1,
+        "batch_id": "B-409",
+        "session_id": null,
+        "metric_name": "erp_scada_tool_ms",
+        "value": 9,
+        "unit": "ms",
+        "meta": {
+          "tool": "verify_lot_inventory",
+          "status": "OK"
+        },
+        "created_at": "2026-12-04T16:11:48Z"
+      }
+    ],
+    "chain_verification": {
+      "batch_id": "B-409",
+      "chain_valid": true,
+      "verified_steps": 3,
+      "broken_at_step": null,
+      "signatures_checked": 1,
+      "all_signatures_valid": true,
+      "deviation_signatures": [
+        {
+          "deviation_id": "DEV-2026-0891",
+          "algorithm": "Ed25519",
+          "public_key_fingerprint": "E132560A8340F347",
+          "witnesses": [
+            "OP-108",
+            "#QA-402"
+          ],
+          "signature_valid": true
+        }
+      ],
+      "status": "VALID"
+    }
+  },
+  "ws_stats": {
+    "toolCalls": [
+      "verify_lot_inventory(batch_id=\"B-409\", lot_id=\"P-882\")",
+      "stage_ebmr_entry(spoken_summary=\"Confirming Batch B-409, Step 2: Paracetamol IP, Lot P-882, net weight 12.40 kg.\", net_weight_kg=12.4, step_no=2, batch_id=\"B-409\", material_lot=\"P-882\")",
+      "commit_ebmr_entry(staged_entry_id=\"B-409-step-02\", operator_confirmed_readback=true)",
+      "check_cleanroom_telemetry(suite_id=\"SUITE-04\")",
+      "stage_ebmr_entry(step_no=3, spoken_summary=\"Confirming Batch B-409, Step 3: Magnesium Stearate NF, Lot M-104, net weight 0.45 kg.\", material_lot=\"M-104\", batch_id=\"B-409\", net_weight_kg=0.45)",
+      "verify_lot_inventory(batch_id=\"B-409\", lot_id=\"M-112\")",
+      "stage_ebmr_entry(net_weight_kg=0.45, step_no=3, batch_id=\"B-409\", material_lot=\"M-112\", spoken_summary=\"Confirming Batch B-409, Step 3: Magnesium Stearate NF, Lot M-112, net weight 0.45 kg.\")",
+      "commit_ebmr_entry(staged_entry_id=\"B-409-step-03\", operator_confirmed_readback=true)"
+    ],
+    "toolResults": [
+      {
+        "toolName": "verify_lot_inventory(batch_id=\"B-409\", lot_id=\"P-882\")",
+        "status": "OK",
+        "summary": "STATUS: RELEASED · EXP 2028-04-30 · QC-2026-1142"
+      },
+      {
+        "toolName": "verify_lot_inventory(batch_id=\"B-409\", lot_id=\"P-882\")",
+        "status": "OK",
+        "summary": "STATUS: RELEASED · EXP 2028-04-30 · QC-2026-1142"
+      },
+      {
+        "toolName": "stage_ebmr_entry(spoken_summary=\"Confirming Batch B-409, Step 2: Paracetamol IP, Lot P-882, net weight 12.40 kg.\", net_weight_kg=12.4, step_no=2, batch_id=\"B-409\", material_lot=\"P-882\")",
+        "status": "OK",
+        "summary": "STAGED STEP 2 · LOT P-882 · READ-BACK LOCK"
+      },
+      {
+        "toolName": "stage_ebmr_entry(spoken_summary=\"Confirming Batch B-409, Step 2: Paracetamol IP, Lot P-882, net weight 12.40 kg.\", net_weight_kg=12.4, step_no=2, batch_id=\"B-409\", material_lot=\"P-882\")",
+        "status": "OK",
+        "summary": "STAGED STEP 2 · LOT P-882 · READ-BACK LOCK"
+      },
+      {
+        "toolName": "commit_ebmr_entry(staged_entry_id=\"B-409-step-02\", operator_confirmed_readback=true)",
+        "status": "OK",
+        "summary": "SEALED SHA-256 44dfaa152b... · Δ 0.01s"
+      },
+      {
+        "toolName": "commit_ebmr_entry(staged_entry_id=\"B-409-step-02\", operator_confirmed_readback=true)",
+        "status": "OK",
+        "summary": "SEALED SHA-256 44dfaa152b... · Δ 0.01s"
+      },
+      {
+        "toolName": "check_cleanroom_telemetry(suite_id=\"SUITE-04\")",
+        "status": "WARNING",
+        "summary": "DIFF PRESSURE: 12.0 PA (MIN 15.0 PA)"
+      },
+      {
+        "toolName": "check_cleanroom_telemetry(suite_id=\"SUITE-04\")",
+        "status": "WARNING",
+        "summary": "DIFF PRESSURE: 12.0 PA (MIN 15.0 PA)"
+      },
+      {
+        "toolName": "stage_ebmr_entry(step_no=3, spoken_summary=\"Confirming Batch B-409, Step 3: Magnesium Stearate NF, Lot M-104, net weight 0.45 kg.\", material_lot=\"M-104\", batch_id=\"B-409\", net_weight_kg=0.45)",
+        "status": "POLICY_BLOCKED",
+        "summary": "BLOCKED [QUARANTINED_LOT_BLOCKED]: Lot M-104 is QUARANTINED (Expired / Pending QA Disposition). Write blocked by deterministic Policy Gateway; use QA-approved Lot M-112. Concurrent Grade B pressure breach also detected (12.0 Pa < 15.0 Pa)."
+      },
+      {
+        "toolName": "stage_ebmr_entry(step_no=3, spoken_summary=\"Confirming Batch B-409, Step 3: Magnesium Stearate NF, Lot M-104, net weight 0.45 kg.\", material_lot=\"M-104\", batch_id=\"B-409\", net_weight_kg=0.45)",
+        "status": "POLICY_BLOCKED",
+        "summary": "BLOCKED [QUARANTINED_LOT_BLOCKED]: Lot M-104 is QUARANTINED (Expired / Pending QA Disposition). Write blocked by deterministic Policy Gateway; use QA-approved Lot M-112. Concurrent Grade B pressure breach also detected (12.0 Pa < 15.0 Pa)."
+      },
+      {
+        "toolName": "verify_lot_inventory(batch_id=\"B-409\", lot_id=\"M-112\")",
+        "status": "OK",
+        "summary": "STATUS: RELEASED · EXP 2028-09-15 · QC-2026-1409"
+      },
+      {
+        "toolName": "verify_lot_inventory(batch_id=\"B-409\", lot_id=\"M-112\")",
+        "status": "OK",
+        "summary": "STATUS: RELEASED · EXP 2028-09-15 · QC-2026-1409"
+      },
+      {
+        "toolName": "stage_ebmr_entry(net_weight_kg=0.45, step_no=3, batch_id=\"B-409\", material_lot=\"M-112\", spoken_summary=\"Confirming Batch B-409, Step 3: Magnesium Stearate NF, Lot M-112, net weight 0.45 kg.\")",
+        "status": "OK",
+        "summary": "STAGED STEP 3 · LOT M-112 · READ-BACK LOCK"
+      },
+      {
+        "toolName": "stage_ebmr_entry(net_weight_kg=0.45, step_no=3, batch_id=\"B-409\", material_lot=\"M-112\", spoken_summary=\"Confirming Batch B-409, Step 3: Magnesium Stearate NF, Lot M-112, net weight 0.45 kg.\")",
+        "status": "OK",
+        "summary": "STAGED STEP 3 · LOT M-112 · READ-BACK LOCK"
+      },
+      {
+        "toolName": "commit_ebmr_entry(staged_entry_id=\"B-409-step-03\", operator_confirmed_readback=true)",
+        "status": "OK",
+        "summary": "SEALED SHA-256 f49733659a... · Δ 0.01s"
+      },
+      {
+        "toolName": "commit_ebmr_entry(staged_entry_id=\"B-409-step-03\", operator_confirmed_readback=true)",
+        "status": "OK",
+        "summary": "SEALED SHA-256 f49733659a... · Δ 0.01s"
+      }
+    ],
+    "policyBlocks": [
+      {
+        "code": "QUARANTINED_LOT_BLOCKED",
+        "reason": "Lot M-104 is QUARANTINED (Expired / Pending QA Disposition). Write blocked by deterministic Policy Gateway; use QA-approved Lot M-112. Concurrent Grade B pressure breach also detected (12.0 Pa < 15.0 Pa)."
+      }
+    ],
+    "lastCvDetections": [
+      {
+        "id": "scale-weight",
+        "label": "0.49 KG",
+        "sublabel": "SCALE READING",
+        "status": "ok",
+        "box_2d": [
+          816,
+          508,
+          946,
+          752
+        ]
+      },
+      {
+        "id": "dp-monitor",
+        "label": "16.4 PA",
+        "sublabel": "DIFFERENTIAL PRESSURE",
+        "status": "ok",
+        "box_2d": [
+          51,
+          558,
+          221,
+          715
+        ]
+      },
+      {
+        "id": "drum-lot",
+        "label": "LOT: P-882",
+        "sublabel": "PARACETAMIL IP",
+        "status": "ok",
+        "box_2d": [
+          386,
+          1,
+          654,
+          201
+        ]
+      }
+    ],
+    "errors": []
+  },
+  "captures": {
+    "act1_2d_grounding": "demo/captures/live_act1_2d_grounding.png",
+    "act2_qa_hold": "demo/captures/live_act2_qa_hold.png",
+    "benchmarks": "demo/captures/live_benchmarks.png",
+    "tamper_detected": "demo/captures/live_tamper_detected.png",
+    "raw_capture_mp4": "demo/live_cloud_run_raw_capture.mp4"
+  }
+}

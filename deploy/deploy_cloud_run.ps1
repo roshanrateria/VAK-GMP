@@ -34,12 +34,38 @@ $UseVertex = Get-DotEnvValue $BackendEnv "GOOGLE_GENAI_USE_VERTEXAI"
 if (-not $UseVertex) { $UseVertex = if ($env:GOOGLE_GENAI_USE_VERTEXAI) { $env:GOOGLE_GENAI_USE_VERTEXAI } else { "FALSE" } }
 $VertexLocation = Get-DotEnvValue $BackendEnv "VERTEX_SEARCH_LOCATION"
 if (-not $VertexLocation) { $VertexLocation = "global" }
+$VisionModel = Get-DotEnvValue $BackendEnv "GEMINI_VISION_MODEL"
+if (-not $VisionModel) { $VisionModel = if ($env:GEMINI_VISION_MODEL) { $env:GEMINI_VISION_MODEL } else { "gemini-2.5-flash" } }
+
+Write-Host "Enabling required Google Cloud APIs & Vertex/Discovery Engine IAM..." -ForegroundColor Cyan
+& gcloud services enable `
+    run.googleapis.com `
+    cloudbuild.googleapis.com `
+    aiplatform.googleapis.com `
+    discoveryengine.googleapis.com `
+    --project $ProjectId
+if ($LASTEXITCODE -ne 0) { throw "Failed to enable required Google Cloud APIs." }
+
+$ProjectNumber = (& gcloud projects describe $ProjectId --format "value(projectNumber)").Trim()
+if ($ProjectNumber) {
+    $RuntimeSa = "$ProjectNumber-compute@developer.gserviceaccount.com"
+    foreach ($role in @("roles/aiplatform.user", "roles/discoveryengine.viewer")) {
+        & gcloud projects add-iam-policy-binding $ProjectId `
+            --member "serviceAccount:$RuntimeSa" `
+            --role $role `
+            --quiet | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not bind $role to $RuntimeSa (may already exist or lack IAM admin)."
+        }
+    }
+}
 
 Write-Host "Deploying VAK-GMP to Cloud Run project=$ProjectId region=$Region ..." -ForegroundColor Cyan
 
 # Step 1: Deploy Backend (vak-gmp-backend)
 $backendEnvPairs = @(
     "GEMINI_LIVE_MODEL=gemini-3.8-live",
+    "GEMINI_VISION_MODEL=$VisionModel",
     "GEMINI_LIVE_VOICE=Aoede",
     "GOOGLE_GENAI_USE_VERTEXAI=$UseVertex",
     "GOOGLE_CLOUD_PROJECT=$ProjectId",
@@ -57,6 +83,7 @@ $backendArgs = @(
     "--region", $Region,
     "--allow-unauthenticated",
     "--session-affinity",
+    "--no-use-http2",
     "--timeout=3600",
     "--min-instances=0",
     "--max-instances=1",

@@ -2,7 +2,8 @@
 
 > **PS 02: Build with Google Gemini Hackathon** · **Model:** `gemini-3.8-live` via Google ADK `runner.run_live()`
 
-- **Live Prototype URL:** _[Deploy via `deploy/deploy_cloud_run.ps1` and insert Cloud Run frontend URL]_
+- **Live Prototype URL (Cloud Run `us-central1`):** https://vak-gmp-frontend-657rwdmdxa-uc.a.run.app
+- **Live Backend API / WSS Spine:** https://vak-gmp-backend-657rwdmdxa-uc.a.run.app (`gemini-3.8-live` + `gemini-2.5-flash` + `vertex_ai_search`)
 - **Demo Video URL:** _[Insert final narrated demo video link]_
 
 ![Gemini 3.8 Live](https://img.shields.io/badge/Gemini-3.8_Live-1E50B5?style=flat-square)
@@ -86,15 +87,16 @@ Mandatory spoken read-back confirmation (`operator_confirmed_readback == True`) 
 | `test_vision_grounder_clamps_coordinates_and_classifies_violations` | `backend/tests/test_day3_part11_benchmarks.py` | Clamps Gemini `box_2d` to `[0, 1000]` and flags `QUARANTINED` / `< 15.0 Pa` violations |
 | `test_parallel_stage_and_commit_preserves_valid_sha256_chain` | `backend/tests/test_day3_part11_benchmarks.py` | Serializes concurrent `stage_ebmr_entry` + `commit_ebmr_entry` calls so SHA-256 chain stays valid |
 
-### Observed Live E2E Benchmarks (`gemini-3.8-live` + FastAPI SQLite Ledger)
+### Observed Live Cloud Run Benchmarks (`gemini-3.8-live` + FastAPI SQLite Ledger, `us-central1`)
 
-| Metric | Observed Live Measurements | Verification Source |
+| Metric | Observed Live Cloud Run Measurements | Verification Source |
 | :--- | :--- | :--- |
-| **Voice TTFA (Turn-End -> 24kHz Audio)** | `910 ms` last live turn; `1590 ms` p50 across 7 live samples | `demo/run_day3_live_test.mjs` (`GET /api/benchmarks`) |
-| **Policy Gateway Intercept** | `44 ms`–`124 ms` (`93 ms` p50, 3 samples) | `policy_before_tool_callback` (`policy_intercept_ms`) |
-| **ERP / SCADA Adapter Query** | `17 ms` p50 / `40.4 ms` p95 (9 samples) | `erp_adapter` + `scada_adapter` (`erp_scada_tool_ms`) |
-| **21 CFR Part 11 Ed25519 Sign-Off** | `2.00 s` QA drawer E-Sign (`FP E132560A8340...`, PIN `4029`) | `POST /api/deviations/{id}/authorize` |
-| **ALCOA+ SHA-256 Seal & Tamper Check** | `7 ms` p50 commit delta; instant Step 02 mismatch detection | `verify_batch_chain()` & `/simulate-tamper` |
+| **Voice TTFA (Turn-End -> 24kHz Audio)** | `810 ms` min / `865 ms` p50 / `1326.7 ms` p95 (3 live WSS turns) | `demo/verify_live_cloud_run.mjs` (`GET /api/benchmarks`) |
+| **Gemini 2D Spatial Grounding (`gemini-2.5-flash`)** | `16` live `box_2d` updates at `1 FPS` over `wss://` | `ws_live.py` + `vision_grounder.py` (`cv_detections`) |
+| **Policy Gateway Intercept** | `52 ms` p50 (`DEV-2026-0891` `QUARANTINED_LOT_BLOCKED`) | `policy_before_tool_callback` (`policy_intercept_ms`) |
+| **ERP / SCADA Adapter Query** | `6 ms` p50 / `8.7 ms` p95 (3 samples) | `erp_adapter` + `scada_adapter` (`erp_scada_tool_ms`) |
+| **21 CFR Part 11 Ed25519 Sign-Off** | `2.00 s` QA drawer E-Sign (`PIN 4029`, `ed25519=true`) | `POST /api/deviations/{id}/authorize` |
+| **ALCOA+ SHA-256 Seal & Tamper Check** | `5 ms` p50 commit delta (3 verified steps); `/simulate-tamper` flags Step 02 (`chain_valid=false`) | `verify_batch_chain()` & `/simulate-tamper` |
 
 ---
 

@@ -1,0 +1,75 @@
+{
+  "captured_at_utc": "2026-12-04T16:12:46.970Z",
+  "frontend_url": "https://vak-gmp-frontend-657rwdmdxa-uc.a.run.app",
+  "backend_url": "https://vak-gmp-backend-657rwdmdxa-uc.a.run.app",
+  "total_duration_sec": 80.58,
+  "events": [
+    {
+      "event": "adk_live_ready",
+      "tMs": 9564,
+      "wsUrl": "wss://vak-gmp-backend-657rwdmdxa-uc.a.run.app/ws/live/vak-b409-mx96l1ye?batch_id=B-409"
+    },
+    {
+      "event": "act1_start",
+      "tMs": 10371
+    },
+    {
+      "event": "act1_step02_verified",
+      "tMs": 32435,
+      "cvDetections": 6,
+      "renderedBoxes": 2
+    },
+    {
+      "event": "act2_start",
+      "tMs": 32435
+    },
+    {
+      "event": "act2_qa_hold",
+      "tMs": 52868,
+      "policyBlocks": 1
+    },
+    {
+      "event": "act3_start",
+      "tMs": 52868
+    },
+    {
+      "event": "act3_ed25519_authorized",
+      "tMs": 57191
+    },
+    {
+      "event": "act4_start",
+      "tMs": 57192
+    },
+    {
+      "event": "act4_step03_verified",
+      "tMs": 75872
+    },
+    {
+      "event": "benchmarks_captured",
+      "tMs": 76827
+    },
+    {
+      "event": "tamper_simulated",
+      "tMs": 78304
+    },
+    {
+      "event": "tamper_detected",
+      "tMs": 80319,
+      "chain_valid": false
+    }
+  ],
+  "outbound_audio_placements": [
+    {
+      "wav": "turn1_p882_dispense.wav",
+      "startMs": 12026
+    },
+    {
+      "wav": "turn2_m104_breach.wav",
+      "startMs": 34116
+    },
+    {
+      "wav": "turn3_m112_confirm.wav",
+      "startMs": 57195
+    }
+  ]
+}
