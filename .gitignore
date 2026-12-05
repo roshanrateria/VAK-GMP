@@ -31,6 +31,7 @@ demo/raw/
 demo/audio/
 demo/audit_frames/
 presentation/audit_slides/
+presentation/audit_prototype_slides/
 
 # Heavy generated / external media binaries (kept locally; regenerable via scripts)
 cam.mp4

@@ -4,13 +4,13 @@
 
 - **Live Prototype URL (Cloud Run `us-central1`):** https://vak-gmp-frontend-657rwdmdxa-uc.a.run.app
 - **Live Backend API / WSS Spine:** https://vak-gmp-backend-657rwdmdxa-uc.a.run.app (`gemini-3.8-live` + `gemini-2.5-flash` + `vertex_ai_search`)
-- **Demo Video URL:** _[Insert final narrated demo video link]_
+- **Demo Video URL:** https://youtu.be/6Z90igdmHUk
 
 ![Gemini 3.8 Live](https://img.shields.io/badge/Gemini-3.8_Live-1E50B5?style=flat-square)
 ![Google ADK](https://img.shields.io/badge/Google_ADK-2.15_Streaming-0D7A5F?style=flat-square)
 ![21 CFR Part 11](https://img.shields.io/badge/21_CFR_Part_11-Ed25519_%2B_SHA--256-0D7A5F?style=flat-square)
 ![Vertex AI Search](https://img.shields.io/badge/Vertex_AI_Search-Rev.4_Version_Pinned-1E50B5?style=flat-square)
-![Pytest](https://img.shields.io/badge/Pytest-13%2F13_Passing-0D7A5F?style=flat-square)
+![Pytest](https://img.shields.io/badge/Pytest-14%2F14_Passing-0D7A5F?style=flat-square)
 
 ---
 
@@ -69,7 +69,7 @@ Mandatory spoken read-back confirmation (`operator_confirmed_readback == True`) 
 
 ## Verified Test & Benchmark Summary
 
-### Deterministic Compliance Test Matrix (`13/13` Pytest Passing)
+### Deterministic Compliance Test Matrix (`14/14` Pytest Passing)
 
 | Test Case | File | Assertion Verified |
 | :--- | :--- | :--- |
@@ -86,17 +86,18 @@ Mandatory spoken read-back confirmation (`operator_confirmed_readback == True`) 
 | `test_m104_qa_hold_targets_step_03_even_when_step_02_active` | `backend/tests/test_day3_part11_benchmarks.py` | Infers Step 03 (`QA_HOLD`) for Magnesium Stearate `M-104` even without `step_no` |
 | `test_vision_grounder_clamps_coordinates_and_classifies_violations` | `backend/tests/test_day3_part11_benchmarks.py` | Clamps Gemini `box_2d` to `[0, 1000]` and flags `QUARANTINED` / `< 15.0 Pa` violations |
 | `test_parallel_stage_and_commit_preserves_valid_sha256_chain` | `backend/tests/test_day3_part11_benchmarks.py` | Serializes concurrent `stage_ebmr_entry` + `commit_ebmr_entry` calls so SHA-256 chain stays valid |
+| `test_ws_live_filters_model_thoughts_and_control_markers` | `backend/tests/test_day3_part11_benchmarks.py` | Strips internal `thought` parts and `(no speech)[paused]` markers from agent transcripts in `AUDIO` mode |
 
 ### Observed Live Cloud Run Benchmarks (`gemini-3.8-live` + FastAPI SQLite Ledger, `us-central1`)
 
 | Metric | Observed Live Cloud Run Measurements | Verification Source |
 | :--- | :--- | :--- |
-| **Voice TTFA (Turn-End -> 24kHz Audio)** | `810 ms` min / `865 ms` p50 / `1326.7 ms` p95 (3 live WSS turns) | `demo/verify_live_cloud_run.mjs` (`GET /api/benchmarks`) |
-| **Gemini 2D Spatial Grounding (`gemini-2.5-flash`)** | `16` live `box_2d` updates at `1 FPS` over `wss://` | `ws_live.py` + `vision_grounder.py` (`cv_detections`) |
-| **Policy Gateway Intercept** | `52 ms` p50 (`DEV-2026-0891` `QUARANTINED_LOT_BLOCKED`) | `policy_before_tool_callback` (`policy_intercept_ms`) |
-| **ERP / SCADA Adapter Query** | `6 ms` p50 / `8.7 ms` p95 (3 samples) | `erp_adapter` + `scada_adapter` (`erp_scada_tool_ms`) |
-| **21 CFR Part 11 Ed25519 Sign-Off** | `2.00 s` QA drawer E-Sign (`PIN 4029`, `ed25519=true`) | `POST /api/deviations/{id}/authorize` |
-| **ALCOA+ SHA-256 Seal & Tamper Check** | `5 ms` p50 commit delta (3 verified steps); `/simulate-tamper` flags Step 02 (`chain_valid=false`) | `verify_batch_chain()` & `/simulate-tamper` |
+| **Voice TTFA (Turn-End -> 24kHz Audio)** | `833 ms` min / `849 ms` p50 / `1067.7 ms` p95 (3 live WSS turns) | `demo/verify_live_cloud_run.mjs` (`GET /api/benchmarks`) |
+| **Gemini 2D Spatial Grounding (`gemini-2.5-flash`)** | `30` live `box_2d` updates at `1 FPS` over `wss://` | `ws_live.py` + `vision_grounder.py` (`cv_detections`) |
+| **Policy Gateway Intercept** | `40 ms` p50 (`DEV-2026-0891` `QUARANTINED_LOT_BLOCKED`) | `policy_before_tool_callback` (`policy_intercept_ms`) |
+| **ERP / SCADA Adapter Query** | `10.5 ms` p50 (`6` samples across `erp_adapter` + `scada_adapter`) | `erp_adapter` + `scada_adapter` (`erp_scada_tool_ms`) |
+| **21 CFR Part 11 Ed25519 Sign-Off** | `27.00 s` live E2E sign-off & clearance (`PIN 4029`, `ed25519=true`) | `POST /api/deviations/{id}/authorize` |
+| **ALCOA+ SHA-256 Seal & Tamper Check** | `10.5 ms` p50 commit delta (3 verified steps); `/simulate-tamper` flags Step 02 (`chain_valid=false`) | `verify_batch_chain()` & `/simulate-tamper` |
 
 ---
 

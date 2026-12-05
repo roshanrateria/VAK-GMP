@@ -2,24 +2,39 @@ import fs from "node:fs";
 import path from "node:path";
 import PptxGenJS from "pptxgenjs";
 
-const CONFIG = {
-  teamName: "VAK-GMP",
-  teamLeader: "Roshan Rateria",
-  problemStatement: "PS 02: Voice-Driven Agentic Workflow Automation",
-  demoVideoUrl: "https://youtu.be/FDCsCudtJrw",
-};
-
 const ROOT = path.resolve(process.cwd());
 const PRES_DIR = path.join(ROOT, "presentation");
 const TPL_DIR = path.join(PRES_DIR, "assets", "template");
 const ASSETS_DIR = path.join(PRES_DIR, "assets");
 const ICONS_DIR = path.join(ASSETS_DIR, "icons");
-const CAPTURES_DIR = path.join(ROOT, "demo", "captures");
-const OUT_PPTX = path.join(PRES_DIR, "VAK-GMP_Idea_Submission.pptx");
+const BENCHMARKS_PATH = path.join(ROOT, "demo", "live_cloud_run_benchmarks.json");
+const OUT_PPTX = path.join(PRES_DIR, "VAK-GMP_Prototype_Submission.pptx");
 
 const metrics = JSON.parse(
   fs.readFileSync(path.join(TPL_DIR, "metrics.json"), "utf-8")
 );
+const liveBench = JSON.parse(fs.readFileSync(BENCHMARKS_PATH, "utf-8"));
+const liveMetrics = liveBench.benchmarks_api?.metrics || {};
+
+const CONFIG = {
+  teamName: "VAK-GMP",
+  teamLeader: "Roshan Rateria",
+  problemStatement: "PS 02: Voice-Driven Agentic Workflow Automation",
+  demoVideoUrl: "https://youtu.be/6Z90igdmHUk",
+  githubUrl: "https://github.com/roshanrateria/VAK-GMP",
+  frontendUrl: liveBench.frontend_url || "https://vak-gmp-frontend-657rwdmdxa-uc.a.run.app",
+  backendUrl: liveBench.backend_url || "https://vak-gmp-backend-657rwdmdxa-uc.a.run.app",
+};
+
+const shortHost = CONFIG.frontendUrl.replace(/^https?:\/\//, "");
+const ttfaP50 = liveMetrics.audio_ttfa_ms?.p50 ?? 849;
+const ttfaP95 = Math.round(liveMetrics.audio_ttfa_ms?.p95 ?? 1068);
+const ttfaMin = liveMetrics.audio_ttfa_ms?.min ?? 833;
+const policyP50 = liveMetrics.policy_intercept_ms?.p50 ?? 40;
+const esignP50 = (liveMetrics.dual_witness_signoff_s?.p50 ?? 27).toFixed(2);
+const sealP50 = liveMetrics.alcoa_commit_delta_ms?.p50 ?? 10.5;
+const erpP50 = liveMetrics.erp_scada_tool_ms?.p50 ?? 10.5;
+const cvCount = liveBench.assertions?.cvDetectionsReceived ?? 30;
 
 const PALETTE = {
   bg: "FFFFFF",
@@ -41,6 +56,7 @@ const PALETTE = {
 };
 
 const FONT = "Calibri";
+const MONO = "Consolas";
 
 const iconPath = (name) => path.join(ICONS_DIR, `${name}.png`);
 const assetPath = (name) => path.join(ASSETS_DIR, name);
@@ -58,8 +74,8 @@ function addCard(slide, pptx, x, y, w, h, opts = {}) {
   });
 }
 
-function addTopAccentCard(slide, pptx, x, y, w, h, accentColor) {
-  addCard(slide, pptx, x, y, w, h, { fill: PALETTE.card, border: PALETTE.border });
+function addTopAccentCard(slide, pptx, x, y, w, h, accentColor, fill = PALETTE.card) {
+  addCard(slide, pptx, x, y, w, h, { fill, border: PALETTE.border });
   slide.addShape(pptx.ShapeType.rect, {
     x: x + 0.06,
     y: y + 0.01,
@@ -87,7 +103,7 @@ function addPill(slide, pptx, x, y, w, h, text, opts = {}) {
     h,
     align: "center",
     valign: "middle",
-    fontFace: FONT,
+    fontFace: opts.fontFace ?? FONT,
     fontSize: opts.fontSize ?? 9.5,
     bold: true,
     color: opts.color ?? PALETTE.emerald,
@@ -95,9 +111,8 @@ function addPill(slide, pptx, x, y, w, h, text, opts = {}) {
   });
 }
 
-function addChrome(slide, title, subtitle, footnote, slideNum) {
+function addChrome(slide, title, subtitle, footnote, slideNum, titleW = 11.4) {
   slide.background = { color: PALETTE.bg };
-  // Official Hack2Skill / YourStory / Google Cloud header bar
   slide.addImage({
     path: tplPath("header_bar.png"),
     x: 0,
@@ -106,14 +121,13 @@ function addChrome(slide, title, subtitle, footnote, slideNum) {
     h: metrics.headerHIn,
   });
 
-  // Slide Title & Subtitle
   slide.addText(title, {
     x: 0.5,
     y: 0.9,
-    w: 11.4,
+    w: titleW,
     h: 0.4,
     fontFace: FONT,
-    fontSize: 22,
+    fontSize: titleW < 8 ? 20 : 22,
     bold: true,
     color: PALETTE.ink,
     margin: 0,
@@ -156,7 +170,6 @@ function addChrome(slide, title, subtitle, footnote, slideNum) {
     margin: 0,
   });
 
-  // Official bottom gradient hairline footer
   slide.addImage({
     path: tplPath("footer_bar.png"),
     x: 0,
@@ -166,7 +179,7 @@ function addChrome(slide, title, subtitle, footnote, slideNum) {
   });
 }
 
-function addBullets(slide, x, y, w, h, items, fontSize = 10.5) {
+function addBullets(slide, x, y, w, h, items, fontSize = 10.5, paraSpaceAfter = 5) {
   const runs = [];
   items.forEach((item, idx) => {
     runs.push({
@@ -195,8 +208,8 @@ function addBullets(slide, x, y, w, h, items, fontSize = 10.5) {
     h,
     fontFace: FONT,
     valign: "top",
-    paraSpaceAfter: 6,
-    lineSpacingMultiple: 1.15,
+    paraSpaceAfter,
+    lineSpacingMultiple: 1.12,
     margin: 0,
   });
 }
@@ -206,7 +219,7 @@ async function buildDeck() {
   pptx.layout = "LAYOUT_WIDE";
   pptx.author = CONFIG.teamLeader;
   pptx.company = CONFIG.teamName;
-  pptx.title = `${CONFIG.teamName} - ${CONFIG.problemStatement}`;
+  pptx.title = `${CONFIG.teamName} - Round 2 Final Prototype Submission`;
 
   // =========================================================================
   // SLIDE 1: OFFICIAL COVER
@@ -226,14 +239,19 @@ async function buildDeck() {
       s,
       pptx,
       3.55,
-      4.08,
+      4.06,
       6.23,
       0.34,
-      "Aseptic Vernacular Voice-Vision Copilot for Indian Pharma GMP",
-      { fill: PALETTE.emeraldSoft, border: PALETTE.emerald, color: PALETTE.emerald, fontSize: 10.5 }
+      "DEPLOYED LIVE PROTOTYPE · GOOGLE CLOUD RUN",
+      {
+        fill: PALETTE.emeraldSoft,
+        border: PALETTE.emerald,
+        color: PALETTE.emerald,
+        fontSize: 10.5,
+      }
     );
 
-    addCard(s, pptx, 1.5, 4.56, 10.333, 2.25, {
+    addCard(s, pptx, 1.5, 4.48, 10.333, 1.96, {
       fill: PALETTE.card,
       border: PALETTE.border,
       borderPt: 1,
@@ -246,11 +264,11 @@ async function buildDeck() {
     ];
 
     rows.forEach((r, idx) => {
-      const ry = 4.78 + idx * 0.62;
+      const ry = 4.62 + idx * 0.58;
       if (idx > 0) {
         s.addShape(pptx.ShapeType.line, {
           x: 1.85,
-          y: ry - 0.1,
+          y: ry - 0.08,
           w: 9.63,
           h: 0,
           line: { color: PALETTE.border, pt: 0.75 },
@@ -260,7 +278,7 @@ async function buildDeck() {
         x: 1.85,
         y: ry,
         w: 2.8,
-        h: 0.42,
+        h: 0.4,
         fontFace: FONT,
         fontSize: 10.5,
         bold: true,
@@ -272,15 +290,57 @@ async function buildDeck() {
         x: 4.8,
         y: ry,
         w: 6.7,
-        h: 0.42,
+        h: 0.4,
         fontFace: FONT,
-        fontSize: 15,
+        fontSize: 14.5,
         bold: r.bold,
         color: r.color,
         valign: "middle",
         margin: 0,
       });
     });
+
+    addCard(s, pptx, 0.85, 6.54, 11.633, 0.36, {
+      fill: PALETTE.dark,
+      border: "252C29",
+      radius: 0.08,
+    });
+    s.addText(
+      [
+        { text: "Live App: ", options: { color: "94A3B8" } },
+        {
+          text: shortHost,
+          options: {
+            hyperlink: { url: CONFIG.frontendUrl, tooltip: "Open VAK-GMP Live on Cloud Run" },
+            color: "6EE7B7",
+            bold: true,
+            underline: { style: "sng" },
+          },
+        },
+        { text: "   ·   GitHub: ", options: { color: "94A3B8" } },
+        {
+          text: "github.com/roshanrateria/VAK-GMP",
+          options: {
+            hyperlink: { url: CONFIG.githubUrl, tooltip: "Open VAK-GMP GitHub Repository" },
+            color: "93C5FD",
+            bold: true,
+            underline: { style: "sng" },
+          },
+        },
+        { text: "   ·   100% Built with Gemini", options: { color: "F1F4F2", bold: true } },
+      ],
+      {
+        x: 0.95,
+        y: 6.54,
+        w: 11.433,
+        h: 0.36,
+        align: "center",
+        valign: "middle",
+        fontFace: MONO,
+        fontSize: 9.5,
+        margin: 0,
+      }
+    );
 
     s.addImage({
       path: tplPath("footer_bar.png"),
@@ -360,7 +420,6 @@ async function buildDeck() {
       });
     });
 
-    // Bottom 2 panels
     addTopAccentCard(s, pptx, 0.5, 3.72, 6.02, 2.98, PALETTE.vermilion);
     s.addText("Cleanroom Operational Friction", {
       x: 0.74,
@@ -397,7 +456,7 @@ async function buildDeck() {
     );
 
     addTopAccentCard(s, pptx, 6.81, 3.72, 6.02, 2.98, PALETTE.emerald);
-    s.addText("Proposed Solution: VAK-GMP", {
+    s.addText("Deployed Solution: VAK-GMP", {
       x: 7.05,
       y: 3.92,
       w: 5.5,
@@ -411,13 +470,13 @@ async function buildDeck() {
     addBullets(
       s,
       7.05,
-      4.34,
+      4.3,
       5.54,
-      2.2,
+      2.28,
       [
         {
           lead: "Multimodal Copilot",
-          text: "Gemini 3.8 Live native audio plus 1FPS cleanroom optical verification.",
+          text: "Gemini 3.8 Live audio + live Gemini 2.5 Flash 2D optical verification.",
         },
         {
           lead: "Vernacular Capture",
@@ -425,10 +484,15 @@ async function buildDeck() {
         },
         {
           lead: "Deterministic Gate",
-          text: "Verifies lots, balances, and pressure gauges before blocking OOS commits.",
+          text: "Verifies ERP lots and SCADA pressure before blocking OOS commits.",
+        },
+        {
+          lead: "21 CFR Part 11 Ledger",
+          text: "Ed25519 Dual-Witness e-signatures + tamper-evident SHA-256 chain.",
         },
       ],
-      11
+      10.5,
+      4
     );
   }
 
@@ -445,19 +509,18 @@ async function buildDeck() {
       3
     );
 
-    // Left Comparison Table (58%)
     const tblRows = [
       [
         { text: "Capability", options: { bold: true, fill: "0F172A", color: "FFFFFF" } },
         { text: "Paper BMR", options: { bold: true, fill: "0F172A", color: "FFFFFF", align: "center" } },
         { text: "Legacy MES / QMS", options: { bold: true, fill: "0F172A", color: "FFFFFF", align: "center" } },
-        { text: "VAK-GMP", options: { bold: true, fill: PALETTE.emerald, color: "FFFFFF", align: "center" } },
+        { text: "VAK-GMP (Live)", options: { bold: true, fill: PALETTE.emerald, color: "FFFFFF", align: "center" } },
       ],
       [
         { text: "Touchless Sterile Operation", options: { bold: true } },
         { text: "No (Pen / Paper)", options: { color: PALETTE.vermilion, align: "center" } },
         { text: "No (Gloved Touch)", options: { color: PALETTE.vermilion, align: "center" } },
-        { text: "Yes (Voice + 1FPS)", options: { bold: true, color: PALETTE.emerald, fill: PALETTE.emeraldSoft, align: "center" } },
+        { text: "Yes (Voice + 2D Vision)", options: { bold: true, color: PALETTE.emerald, fill: PALETTE.emeraldSoft, align: "center" } },
       ],
       [
         { text: "Vernacular Code-Switching", options: { bold: true } },
@@ -469,13 +532,13 @@ async function buildDeck() {
         { text: "Real-Time Pre-Write Blocking", options: { bold: true } },
         { text: "No (Post-Audit)", options: { color: PALETTE.vermilion, align: "center" } },
         { text: "Partial (Manual)", options: { color: PALETTE.amber, align: "center" } },
-        { text: "Yes (Policy Gateway)", options: { bold: true, color: PALETTE.emerald, fill: PALETTE.emeraldSoft, align: "center" } },
+        { text: "Yes (40 ms Gateway)", options: { bold: true, color: PALETTE.emerald, fill: PALETTE.emeraldSoft, align: "center" } },
       ],
       [
         { text: "Obsolete SOP Prevention", options: { bold: true } },
         { text: "No (Binder Drift)", options: { color: PALETTE.vermilion, align: "center" } },
         { text: "Static PDF Links", options: { color: PALETTE.amber, align: "center" } },
-        { text: "Active Rev.4 Pinning", options: { bold: true, color: PALETTE.emerald, fill: PALETTE.emeraldSoft, align: "center" } },
+        { text: "Vertex Rev.4 Pinning", options: { bold: true, color: PALETTE.emerald, fill: PALETTE.emeraldSoft, align: "center" } },
       ],
       [
         { text: "MSME Cost Feasibility", options: { bold: true } },
@@ -499,17 +562,16 @@ async function buildDeck() {
       fill: "FFFFFF",
     });
 
-    // Right 3 Stacked USP Cards (39%)
     const usps = [
       {
         title: "1. Zero-Touch Multimodal Capture",
-        desc: "Native audio + 1FPS overhead optical verification eliminates gloved screen contact.",
+        desc: "Gemini 3.8 Live audio + non-blocking 2.5 Flash 2D optical grounding eliminate gloved touch.",
         icon: "mic-cobalt",
         color: PALETTE.cobalt,
       },
       {
         title: "2. Deterministic Policy Gateway",
-        desc: "Compliance locks execute in Python ADK callbacks completely outside LLM prompts.",
+        desc: "ADK before_tool_callback & Ed25519 Dual-Witness execute in Python outside LLM prompts.",
         icon: "shield-emerald",
         color: PALETTE.emerald,
       },
@@ -558,7 +620,7 @@ async function buildDeck() {
     addChrome(
       s,
       "Core Agentic Capabilities Built for Aseptic Shop Floors",
-      "Six production capabilities engineered specifically for noisy, double-gloved pharmaceutical suites.",
+      "Six deployed capabilities verified live on Cloud Run for noisy, double-gloved pharmaceutical suites.",
       "Aligned with Revised Schedule M (MoHFW), USFDA 21 CFR Part 11 ALCOA+ principles, and PS 02 automation criteria.",
       4
     );
@@ -570,8 +632,8 @@ async function buildDeck() {
         badge: PALETTE.cobaltSoft,
         accent: PALETTE.cobalt,
         bullets: [
-          { lead: "<400ms TTFA", text: "Direct audio-to-audio streaming eliminates STT-TTS delay." },
-          { lead: "Indic Barge-In", text: "Handles mid-sentence Hinglish, Gujarati, Telugu corrections." },
+          { lead: `${ttfaP50} ms p50 TTFA`, text: "Direct Cloud Run WSS audio stream removes STT-TTS lag." },
+          { lead: "Indic Barge-In", text: "Handles mid-sentence Hinglish, Gujarati & Hindi stops." },
         ],
       },
       {
@@ -580,18 +642,18 @@ async function buildDeck() {
         badge: PALETTE.emeraldSoft,
         accent: PALETTE.emerald,
         bullets: [
-          { lead: "Blower Rejection", text: "Proactive Audio ignores constant 78 dB HVAC fan hum." },
-          { lead: "Voice Isolation", text: "Activates only on intentional operator compliance speech." },
+          { lead: "Blower Rejection", text: "Proactive Audio filters continuous 78 dB HVAC fan hum." },
+          { lead: "Clean Transcripts", text: "Filters internal model thoughts, keeping output pure." },
         ],
       },
       {
-        title: "1FPS Optical Verification",
+        title: "Live Gemini 2.5 Flash 2D Grounding",
         icon: "eye-cobalt",
         badge: PALETTE.cobaltSoft,
         accent: PALETTE.cobalt,
         bullets: [
-          { lead: "Live OCR Lock", text: "Reads API drum labels, QR codes, and expiry stamps." },
-          { lead: "Gauge Sight", text: "Validates balance weights and Magnehelic Pascal dials." },
+          { lead: "Dynamic box_2d", text: "Live coordinates returned on preloaded clips & webcam." },
+          { lead: "Gauge & Lot Sight", text: "Flags QUARANTINED lots, balances & < 15.0 Pa drops." },
         ],
       },
       {
@@ -600,18 +662,18 @@ async function buildDeck() {
         badge: PALETTE.amberSoft,
         accent: PALETTE.amber,
         bullets: [
-          { lead: "Cross-Lingual RAG", text: "Retrieves English SOPs via Vertex AI Search into Hindi." },
-          { lead: "Version Pinning", text: "Enforces active Rev.4 and rejects superseded Rev.3 docs." },
+          { lead: "Vertex AI Search", text: "Retrieves English SOP PDFs and answers in Hinglish." },
+          { lead: "Version Pinning", text: "Pins active Rev.4 rules and rejects obsolete Rev.3." },
         ],
       },
       {
-        title: "Spoken Read-Back & ALCOA+ Chain",
+        title: "Ed25519 Dual-Witness & Tamper Proof",
         icon: "shield-emerald",
         badge: PALETTE.emeraldSoft,
         accent: PALETTE.emerald,
         bullets: [
-          { lead: "Verbal Double-Check", text: "Locks commits until operator confirms lot and weight aloud." },
-          { lead: "SHA-256 Ledger", text: "Seals immutable contemporaneous entries within Δ < 0.5s." },
+          { lead: "PIN #4029 E-Sign", text: "Ed25519 QA clearance unlocks lot swaps under Part 11." },
+          { lead: "1-Click Tamper Test", text: `${sealP50} ms SHA-256 seal catches mutated rows live.` },
         ],
       },
       {
@@ -620,8 +682,8 @@ async function buildDeck() {
         badge: PALETTE.vermilionSoft,
         accent: PALETTE.vermilion,
         bullets: [
-          { lead: "Instant Translation", text: "Converts Hinglish alerts into English Schedule M OOS drafts." },
-          { lead: "Shift CAPA Brief", text: "Aggregates spoken anomalies into audit-ready shift logs." },
+          { lead: "Instant Translation", text: "Turns Hinglish blocks into English Schedule M OOS JSON." },
+          { lead: "Shift CAPA Brief", text: "Aggregates DEV-2026-0891 deviations into audit trails." },
         ],
       },
     ];
@@ -656,14 +718,14 @@ async function buildDeck() {
         w: 3.04,
         h: 0.52,
         fontFace: FONT,
-        fontSize: 12.5,
+        fontSize: 12.2,
         bold: true,
         color: PALETTE.ink,
         valign: "middle",
         margin: 0,
       });
 
-      addBullets(s, fx + 0.2, fy + 0.86, 3.58, 1.32, f.bullets, 10.5);
+      addBullets(s, fx + 0.2, fy + 0.86, 3.58, 1.32, f.bullets, 10.2, 5);
     });
   }
 
@@ -675,8 +737,8 @@ async function buildDeck() {
     addChrome(
       s,
       "End-to-End Agentic Workflow: Happy Path & Exception Gate",
-      "Batch B-409 execution across parallel ADK tool verification, deterministic Policy Gateway, and Dual-Witness QA sign-off.",
-      "Workflow enforces Revised Schedule M Clause 11.4 and 21 CFR 211.194 prior to every database persistence call.",
+      "Batch B-409 execution across parallel ADK tool verification, deterministic Policy Gateway, and Ed25519 Dual-Witness sign-off.",
+      "Enforces Revised Schedule M Clause 11.4 and 21 CFR Part 11 (_EBMR_WRITE_LOCK + SHA-256) prior to every SQLite commit.",
       5
     );
 
@@ -690,19 +752,19 @@ async function buildDeck() {
 
     const pills = [
       {
-        text: "0 Unverified Writes — Policy Gateway rejects quarantined or OOS mutations",
+        text: `0 Unverified Writes — Policy Gateway rejects M-104 & < 15 Pa in ${policyP50} ms`,
         fill: PALETTE.vermilionSoft,
         border: PALETTE.vermilion,
         color: PALETTE.vermilion,
       },
       {
-        text: "Contemporaneous Δ < 0.5s — Spoken read-back sealed with SHA-256 hash",
+        text: `Contemporaneous ${sealP50} ms Seal — _EBMR_WRITE_LOCK serialized SHA-256`,
         fill: PALETTE.emeraldSoft,
         border: PALETTE.emerald,
         color: PALETTE.emerald,
       },
       {
-        text: "Human Always in Control — QA Manager dual-witness e-signature clears holds",
+        text: "Human Always in Control — Ed25519 QA PIN #4029 Dual-Witness clears holds",
         fill: PALETTE.cobaltSoft,
         border: PALETTE.cobalt,
         color: PALETTE.cobalt,
@@ -714,64 +776,82 @@ async function buildDeck() {
         fill: p.fill,
         border: p.border,
         color: p.color,
-        fontSize: 9.5,
+        fontSize: 9.2,
       });
     });
   }
 
   // =========================================================================
-  // SLIDE 6: WIREFRAMES / INTERACTIVE PROPOSED SOLUTION UI
+  // SLIDE 6: DEPLOYED LIVE PROTOTYPE INTERFACE
   // =========================================================================
   {
     const s = pptx.addSlide();
     addChrome(
       s,
-      "Proposed Solution Interface: Sterile Instrumentation Workspace",
-      "Dual-pane split cockpit pairing the cleanroom floor terminal (left) with the ALCOA+ QA Control Tower (right).",
-      "Live prototype screenshots captured from VAK-GMP Studio Demo (Batch B-409 · Proposed Solution Prototype).",
-      6
+      "Deployed Live Interface: Cloud Run Multimodal Cockpit",
+      "Dual-pane split cockpit pairing the zero-black-screen floor feed (left) with the ALCOA+ QA Control Tower (right).",
+      `Live screenshots captured from ${CONFIG.frontendUrl} (Batch B-409 · gemini-3.8-live + gemini-2.5-flash).`,
+      6,
+      6.9
     );
 
-    s.addShape(pptx.ShapeType.roundRect, {
-      x: 9.75,
-      y: 0.93,
-      w: 3.08,
-      h: 0.3,
-      rectRadius: 0.15,
-      fill: { color: PALETTE.cobaltSoft },
-      line: { color: PALETTE.cobalt, pt: 0.85 },
-    });
-    s.addText(
-      [
-        {
-          text: "WATCH DEMO · youtu.be/FDCsCudtJrw",
-          options: {
-            hyperlink: {
-              url: CONFIG.demoVideoUrl,
-              tooltip: "Watch VAK-GMP 109s Studio Demo on YouTube",
-            },
-            color: PALETTE.cobalt,
-            bold: true,
-          },
-        },
-      ],
-      {
-        x: 9.75,
-        y: 0.93,
-        w: 3.08,
+    // Top-right clickable pills: Live App + Final Demo
+    const addLinkPill = (px, pw, text, url, fill, color) => {
+      s.addShape(pptx.ShapeType.roundRect, {
+        x: px,
+        y: 0.92,
+        w: pw,
         h: 0.3,
-        align: "center",
-        valign: "middle",
-        fontFace: FONT,
-        fontSize: 9,
-        margin: 0,
-      }
+        rectRadius: 0.14,
+        fill: { color: fill },
+        line: { color: color, pt: 0.85 },
+      });
+      s.addText(
+        [
+          {
+            text,
+            options: {
+              hyperlink: { url, tooltip: url },
+              color,
+              bold: true,
+            },
+          },
+        ],
+        {
+          x: px,
+          y: 0.92,
+          w: pw,
+          h: 0.3,
+          align: "center",
+          valign: "middle",
+          fontFace: FONT,
+          fontSize: 8.6,
+          margin: 0,
+        }
+      );
+    };
+
+    addLinkPill(
+      7.48,
+      2.88,
+      "LIVE APP · cloud-run/vak-gmp",
+      CONFIG.frontendUrl,
+      PALETTE.emeraldSoft,
+      PALETTE.emerald
+    );
+    addLinkPill(
+      10.45,
+      2.38,
+      "FINAL DEMO · youtu.be/6Z90igdmHUk",
+      CONFIG.demoVideoUrl,
+      PALETTE.cobaltSoft,
+      PALETTE.cobalt
     );
 
     // Left capture frame
     addCard(s, pptx, 0.5, 1.72, 6.02, 3.82, { fill: "0D100F", border: "252C29", borderPt: 1 });
     s.addImage({
-      path: path.join(CAPTURES_DIR, "act1-verified.png"),
+      path: assetPath("opt_live_act1.jpg"),
       x: 0.58,
       y: 1.8,
       w: 5.86,
@@ -784,14 +864,14 @@ async function buildDeck() {
       5.16,
       5.86,
       0.3,
-      "Act 1: Normal Dispensing, Optical Lock (12.40 kg) & SHA-256 Seal",
-      { fill: PALETTE.emeraldSoft, border: PALETTE.emerald, color: PALETTE.emerald, fontSize: 9.5 }
+      "Live Gemini 2.5 Flash 2D Bounding Boxes + Step 02 SHA-256 Seal",
+      { fill: PALETTE.emeraldSoft, border: PALETTE.emerald, color: PALETTE.emerald, fontSize: 9.2 }
     );
 
     // Right capture frame
     addCard(s, pptx, 6.81, 1.72, 6.02, 3.82, { fill: "0D100F", border: PALETTE.vermilion, borderPt: 1 });
     s.addImage({
-      path: path.join(CAPTURES_DIR, "act2-qa-hold.png"),
+      path: assetPath("opt_live_act2.jpg"),
       x: 6.89,
       y: 1.8,
       w: 5.86,
@@ -804,16 +884,32 @@ async function buildDeck() {
       5.16,
       5.86,
       0.3,
-      "Act 2: Hinglish Barge-In, 12.0 Pa Breach & QA Hold Drawer",
-      { fill: PALETTE.vermilionSoft, border: PALETTE.vermilion, color: PALETTE.vermilion, fontSize: 9.5 }
+      "Live ADK Policy Block + 12.0 Pa Breach + Ed25519 QA PIN Gate",
+      { fill: PALETTE.vermilionSoft, border: PALETTE.vermilion, color: PALETTE.vermilion, fontSize: 9.2 }
     );
 
-    // 4 micro-callout cards
+    // 4 updated live telemetry callouts
     const callouts = [
-      { num: "01", title: "Zeiss 1FPS Optical Reticle", desc: "Real-time OCR lock on lot tags, scale LCD & dials." },
-      { num: "02", title: "78 dB HEPA Oscilloscope", desc: "Visualizes proactive noise floor & 120ms barge-in." },
-      { num: "03", title: "Parallel Tool Waterfall", desc: "Displays exact ms latency & SOP Rev.4 pinning." },
-      { num: "04", title: "Dual-Witness QA Gate", desc: "21 CFR Part 11 e-signature clears M-104 → M-112." },
+      {
+        num: "01",
+        title: "Live Gemini 2D Grounding",
+        desc: `${cvCount} real box_2d frame updates via 2.5 Flash sidecar.`,
+      },
+      {
+        num: "02",
+        title: "78 dB HEPA Barge-In",
+        desc: `${ttfaP50} ms p50 TTFA & thought-filtered Hinglish logs.`,
+      },
+      {
+        num: "03",
+        title: "Vertex AI Search Rev.4 Pin",
+        desc: "Grounds active Rev.4 SOP PDFs; rejects obsolete Rev.3.",
+      },
+      {
+        num: "04",
+        title: "Ed25519 + Tamper Check",
+        desc: "PIN #4029 dual-witness sign-off & instant chain check.",
+      },
     ];
 
     callouts.forEach((c, idx) => {
@@ -825,7 +921,7 @@ async function buildDeck() {
         w: 2.68,
         h: 0.28,
         fontFace: FONT,
-        fontSize: 10.5,
+        fontSize: 10.2,
         bold: true,
         color: PALETTE.cobalt,
         margin: 0,
@@ -836,7 +932,7 @@ async function buildDeck() {
         w: 2.68,
         h: 0.54,
         fontFace: FONT,
-        fontSize: 9.8,
+        fontSize: 9.6,
         color: PALETTE.body,
         margin: 0,
       });
@@ -844,15 +940,15 @@ async function buildDeck() {
   }
 
   // =========================================================================
-  // SLIDE 7: ARCHITECTURE DIAGRAM
+  // SLIDE 7: DEPLOYED PRODUCTION ARCHITECTURE ON GOOGLE CLOUD RUN
   // =========================================================================
   {
     const s = pptx.addSlide();
     addChrome(
       s,
-      "Proposed Production Architecture on Google Cloud & ADK",
-      "Four-zone streaming architecture separating Gemini Live media streams from deterministic policy enforcement.",
-      "Built on Google Cloud Run (session affinity), Google ADK, Vertex AI Search, Model Armor, Cloud SQL, and GCS WORM.",
+      "Deployed Production Architecture on Google Cloud Run",
+      "Four-zone streaming deployment separating Gemini Live media streams from deterministic Python enforcement.",
+      "Live services: vak-gmp-frontend + vak-gmp-backend (us-central1, --session-affinity, --no-use-http2, 300s cap).",
       7
     );
 
@@ -866,15 +962,15 @@ async function buildDeck() {
   }
 
   // =========================================================================
-  // SLIDE 8: TECHNOLOGIES TO BE USED
+  // SLIDE 8: TECHNOLOGY STACK & "100% BUILT WITH GEMINI"
   // =========================================================================
   {
     const s = pptx.addSlide();
     addChrome(
       s,
-      "Technology Stack & Regulatory Engineering Layer",
-      "Enterprise Google Cloud AI infrastructure paired with deterministic compliance controls and cleanroom UX.",
-      "Architecture aligns with GAMP 5 validation boundaries: probabilistic media understanding vs deterministic DB commits.",
+      "Technology Stack & Gemini Engineering Layer",
+      "Deployed Google Cloud AI stack paired with deterministic Python guardrails and sterile browser instrumentation.",
+      "GAMP 5 validation boundary: probabilistic dual-model media perception vs deterministic Python & Ed25519 commits.",
       8
     );
 
@@ -884,21 +980,21 @@ async function buildDeck() {
         accent: PALETTE.cobalt,
         icon: "cpu-cobalt",
         items: [
-          { lead: "Gemini 3.8 Live", text: "Native 16kHz/24kHz audio + 1FPS vision stream." },
-          { lead: "Google ADK", text: "Runner, LiveRequestQueue & async tool fan-out." },
-          { lead: "Vertex AI Search", text: "Version-pinned English SOP & MFR grounding." },
-          { lead: "Model Armor", text: "Runtime prompt and tool schema guardrails." },
+          { lead: "gemini-3.8-live", text: "Bidirectional 16k/24k audio + Hinglish RAG." },
+          { lead: "gemini-2.5-flash", text: "Non-blocking 2D box_2d spatial grounding." },
+          { lead: "google-adk", text: "Runner, LiveRequestQueue & tool callbacks." },
+          { lead: "Vertex AI Search", text: "Version-pinned Rev.4 SOP PDF retrieval." },
         ],
       },
       {
-        title: "Cloud & Streaming Infra",
+        title: "Cloud Run & Streaming",
         accent: PALETTE.emerald,
         icon: "cloud-cobalt",
         items: [
-          { lead: "Cloud Run", text: "Autoscaling container host with WebSocket affinity." },
-          { lead: "WebRTC / WSS", text: "Low-latency bidirectional PCM + JPEG transport." },
-          { lead: "Cloud SQL", text: "PostgreSQL ledger storing SHA-256 chained rows." },
-          { lead: "GCS WORM", text: "Object-locked audit video, audio & CAPA archive." },
+          { lead: "Cloud Run Host", text: "Standalone Next.js + FastAPI (--no-use-http2)." },
+          { lead: "Dynamic Runtime", text: "/api/runtime-config & auto wss:// upgrade." },
+          { lead: "Session Affinity", text: "300s credit cap + IAM Vertex bindings." },
+          { lead: "SQLite Async DB", text: "aiosqlite WAL ledger + _EBMR_WRITE_LOCK." },
         ],
       },
       {
@@ -906,36 +1002,36 @@ async function buildDeck() {
         accent: PALETTE.amber,
         icon: "terminal-slate",
         items: [
-          { lead: "Next.js + TS", text: "App Router dual-pane floor & QA workspace." },
-          { lead: "Web Audio API", text: "AudioWorklet PCM capture & FFT oscilloscope." },
-          { lead: "1FPS Canvas HUD", text: "Zeiss optical reticle & rectilinear OCR locks." },
-          { lead: "Framer Motion", text: "Deterministic industrial transitions & hash settle." },
+          { lead: "Next.js 15 + TS", text: "Dual-pane cockpit inside 1280x720 budget." },
+          { lead: "Web Audio API", text: "AudioWorklet capture + 78 dB oscilloscope." },
+          { lead: "Zero-Black Feed", text: "All-4 preloaded MP4s + live webcam fallback." },
+          { lead: "Framer Motion", text: "Sterile UI state cues & tamper alarm." },
         ],
       },
       {
-        title: "GMP Security & Audit",
+        title: "21 CFR Part 11 Security",
         accent: PALETTE.vermilion,
         icon: "lock-vermilion",
         items: [
-          { lead: "Policy Gateway", text: "Code-layer block on quarantined lots & low ΔP." },
-          { lead: "SHA-256 Chain", text: "Cryptographic tamper-evidence on every step." },
-          { lead: "21 CFR Part 11", text: "Dual-witness QA electronic signature controls." },
-          { lead: "Schedule M", text: "Clause-cited English OOS deviation generation." },
+          { lead: "Policy Gateway", text: "before_tool_callback blocks M-104 & <15 Pa." },
+          { lead: "Ed25519 E-Sign", text: "cryptography Dual-Witness PIN #4029 gate." },
+          { lead: "SHA-256 Chain", text: "Tamper-evident ledger + 1-click audit test." },
+          { lead: "14/14 Pytest", text: "Automated gateway, crypto & filter tests." },
         ],
       },
     ];
 
     pillars.forEach((p, idx) => {
       const px = 0.5 + idx * 3.12;
-      addTopAccentCard(s, pptx, px, 1.78, 2.96, 4.92, p.accent);
-      s.addImage({ path: iconPath(p.icon), x: px + 0.2, y: 1.98, w: 0.38, h: 0.38 });
+      addTopAccentCard(s, pptx, px, 1.72, 2.96, 4.38, p.accent);
+      s.addImage({ path: iconPath(p.icon), x: px + 0.18, y: 1.88, w: 0.34, h: 0.34 });
       s.addText(p.title, {
-        x: px + 0.66,
-        y: 1.96,
-        w: 2.15,
-        h: 0.44,
+        x: px + 0.58,
+        y: 1.86,
+        w: 2.24,
+        h: 0.4,
         fontFace: FONT,
-        fontSize: 12.5,
+        fontSize: 12,
         bold: true,
         color: PALETTE.ink,
         valign: "middle",
@@ -943,47 +1039,77 @@ async function buildDeck() {
       });
 
       p.items.forEach((it, iIdx) => {
-        const iy = 2.62 + iIdx * 0.98;
-        addCard(s, pptx, px + 0.16, iy, 2.64, 0.86, {
+        const iy = 2.4 + iIdx * 0.9;
+        addCard(s, pptx, px + 0.14, iy, 2.68, 0.8, {
           fill: "FFFFFF",
           border: PALETTE.border,
           radius: 0.06,
         });
         s.addText(it.lead, {
-          x: px + 0.28,
-          y: iy + 0.1,
-          w: 2.4,
-          h: 0.24,
+          x: px + 0.24,
+          y: iy + 0.08,
+          w: 2.48,
+          h: 0.22,
           fontFace: FONT,
-          fontSize: 11,
+          fontSize: 10.5,
           bold: true,
           color: p.accent,
           margin: 0,
         });
         s.addText(it.text, {
-          x: px + 0.28,
-          y: iy + 0.36,
-          w: 2.4,
-          h: 0.44,
+          x: px + 0.24,
+          y: iy + 0.32,
+          w: 2.48,
+          h: 0.42,
           fontFace: FONT,
-          fontSize: 10,
+          fontSize: 9.6,
           color: PALETTE.body,
           margin: 0,
         });
       });
     });
+
+    // Prominent 100% Built with Google Gemini banner
+    addCard(s, pptx, 0.5, 6.22, 12.333, 0.58, {
+      fill: PALETTE.dark,
+      border: PALETTE.emerald,
+      borderPt: 1,
+      radius: 0.08,
+    });
+    s.addText(
+      [
+        {
+          text: "100% BUILT WITH GOOGLE GEMINI:  ",
+          options: { color: "6EE7B7", bold: true, fontFace: MONO, fontSize: 10 },
+        },
+        {
+          text:
+            "Ideated, Researched & Orchestrated with Gemini  |  Engineered End-to-End with Antigravity Coding (Gemini 4 Neon Orchestrator · High)  |  Runtime: Gemini 3.8 Live + Gemini 2.5 Flash + ADK + Vertex AI Search",
+          options: { color: "F1F4F2", bold: false, fontFace: FONT, fontSize: 9.8 },
+        },
+      ],
+      {
+        x: 0.65,
+        y: 6.22,
+        w: 12.033,
+        h: 0.58,
+        align: "center",
+        valign: "middle",
+        margin: 0,
+      }
+    );
   }
 
   // =========================================================================
-  // SLIDE 9: GEMINI ENTERPRISE USAGE & AGENT DESIGN
+  // SLIDE 9: GEMINI ENTERPRISE CAPABILITIES & DETERMINISTIC AGENT DESIGN
   // =========================================================================
   {
     const s = pptx.addSlide();
     addChrome(
       s,
       "Gemini Enterprise Capabilities & Deterministic Agent Design",
-      "Non-blocking ADK streaming loop keeps voice fluid under 400ms while enforcing hard compliance locks in code.",
-      "Maps directly to Gemini Live API Bidirectional Streaming, Proactive Audio, Affective Dialog, ADK Callbacks & Vertex RAG.",
+      "Dual-model Gemini streaming keeps audio fluent at 849 ms p50 while hard compliance executes in Python.",
+      "Deployed ADK pattern combining Gemini 3.8 Live audio, non-blocking Gemini 2.5 Flash 2D grounding, and Vertex Search.",
       9
     );
 
@@ -997,23 +1123,23 @@ async function buildDeck() {
 
     const cards = [
       {
-        title: "1. Native Audio-to-Audio (Gemini 3.8 Live)",
-        desc: "Eliminates brittle STT-LLM-TTS cascade latency; supports mid-sentence code-switched Hinglish barge-in.",
+        title: "1. Dual-Model Gemini Orchestration",
+        desc: "Gemini 3.8 Live handles native Hinglish audio while a parallel non-blocking Gemini 2.5 Flash sidecar streams 2D box_2d boxes.",
         accent: PALETTE.cobalt,
       },
       {
-        title: "2. Proactive Audio & Affective Dialog",
-        desc: "Filters 78 dB cleanroom HVAC noise automatically and adapts pacing when operators report deviations.",
+        title: "2. Proactive Audio & Thought-Filtered Stream",
+        desc: "Filters 78 dB HEPA noise, adapts during OOS deviations, and enforces output_transcription-only bubbles with zero thought leaks.",
         accent: PALETTE.emerald,
       },
       {
-        title: "3. ADK before_tool_callback Governance",
-        desc: "Enforces quarantine, pressure (>= 15 Pa), and spoken read-back locks deterministically in code before DB writes.",
+        title: "3. before_tool_callback + _EBMR_WRITE_LOCK",
+        desc: "Blocks M-104 & < 15.0 Pa drops deterministically in 40 ms and serializes async SQLite SHA-256 commits race-free.",
         accent: PALETTE.vermilion,
       },
       {
-        title: "4. Cross-Lingual Enterprise RAG",
-        desc: "Vertex AI Search synthesizes English SOPs & MFRs into spoken Hindi/Indic instructions with strict version pinning.",
+        title: "4. Live Vertex AI Search Version Pinning",
+        desc: "Queries gs://vak-gmp-sops-demo/*.pdf live from Cloud Run via IAM, pinning active Rev.4 and rejecting obsolete Rev.3.",
         accent: PALETTE.amber,
       },
     ];
@@ -1035,35 +1161,35 @@ async function buildDeck() {
         w: 6.05,
         h: 0.3,
         fontFace: FONT,
-        fontSize: 12.5,
+        fontSize: 12.2,
         bold: true,
         color: PALETTE.ink,
         margin: 0,
       });
       s.addText(c.desc, {
         x: 6.62,
-        y: cy + 0.48,
+        y: cy + 0.46,
         w: 6.05,
-        h: 0.54,
+        h: 0.56,
         fontFace: FONT,
-        fontSize: 10.5,
+        fontSize: 10.2,
         color: PALETTE.body,
-        lineSpacingMultiple: 1.15,
+        lineSpacingMultiple: 1.13,
         margin: 0,
       });
     });
   }
 
   // =========================================================================
-  // SLIDE 10: UNIT ECONOMICS & IMPLEMENTATION COST
+  // SLIDE 10: UNIT ECONOMICS & LIVE CLOUD RUN OBSERVED BENCHMARKS
   // =========================================================================
   {
     const s = pptx.addSlide();
     addChrome(
       s,
-      "Unit Economics & Implementation Cost Analysis",
-      "At ~₹34 per 45-minute batch, VAK-GMP achieves ~78% SaaS gross margin while delivering >35x ROI over legacy MES.",
-      "Sources: Google Cloud Gemini 3.8 Live Pricing (Nov 2026); Indian Pharma MSME Schedule M Upgrade Benchmarks (2025–2026).",
+      "Unit Economics & Live Cloud Run Observed Benchmarks",
+      "At ~₹34/batch and >35x ROI vs legacy MES, verified live on Google Cloud Run with 14/14 automated compliance tests.",
+      `Telemetry exported from live Cloud Run session (${shortHost} · GET /api/benchmarks?batch_id=B-409).`,
       10
     );
 
@@ -1073,142 +1199,216 @@ async function buildDeck() {
         { text: "Cost (INR)", options: { bold: true, fill: "0F172A", color: "FFFFFF", align: "right" } },
       ],
       [
-        { text: "Active Audio In/Out (~12m w/ Proactive Audio @ $0.005/$0.018)" },
+        { text: "Active Audio In/Out (Proactive Audio Gate)" },
         { text: "~₹20", options: { bold: true, align: "right" } },
       ],
       [
-        { text: "1FPS Optical Verification Frames ($1.00/1M tok, ~$0.002/min)" },
+        { text: "1FPS Gemini 2.5 Flash 2D Optical Grounding" },
         { text: "~₹6", options: { bold: true, align: "right" } },
       ],
       [
-        { text: "Tool Calls, Vertex AI Search, Cloud Run & Cloud SQL Storage" },
+        { text: "Tool Calls, Vertex AI Search & Cloud Run Host" },
         { text: "~₹8", options: { bold: true, align: "right" } },
       ],
       [
-        { text: "Total Variable Cloud Cost per Batch", options: { bold: true, fill: PALETTE.emeraldSoft, color: PALETTE.emerald } },
+        { text: "Total Variable Cost / Batch", options: { bold: true, fill: PALETTE.emeraldSoft, color: PALETTE.emerald } },
         { text: "~₹34 ($0.40)", options: { bold: true, fill: PALETTE.emeraldSoft, color: PALETTE.emerald, align: "right" } },
       ],
       [
-        { text: "Monthly SaaS Pricing / Suite (80 batches/mo · ~78% GM)", options: { bold: true, fill: PALETTE.cobaltSoft, color: PALETTE.cobalt } },
+        { text: "SaaS Price / Suite (80 batches/mo · ~78% GM)", options: { bold: true, fill: PALETTE.cobaltSoft, color: PALETTE.cobalt } },
         { text: "₹12,000 / mo", options: { bold: true, fill: PALETTE.cobaltSoft, color: PALETTE.cobalt, align: "right" } },
       ],
       [
-        { text: "One-Time Hardware Retrofit (Cam + Bone-Conduction Headset)" },
+        { text: "One-Time Retrofit (Cam + Bone-Conduction)" },
         { text: "₹22,000 / suite", options: { bold: true, align: "right" } },
       ],
     ];
 
     s.addTable(costRows, {
       x: 0.5,
-      y: 1.78,
-      w: 6.65,
-      colW: [4.95, 1.7],
-      rowH: [0.44, 0.72, 0.72, 0.72, 0.72, 0.72, 0.72],
+      y: 1.76,
+      w: 6.25,
+      colW: [4.65, 1.6],
+      rowH: [0.4, 0.54, 0.54, 0.54, 0.54, 0.54, 0.54],
       fontFace: FONT,
-      fontSize: 10.5,
+      fontSize: 10,
       color: PALETTE.body,
       valign: "middle",
       border: { type: "solid", pt: 0.75, color: PALETTE.border },
       fill: "FFFFFF",
     });
 
-    // Right: Native PptxGenJS Bar Chart + ROI Card
-    addCard(s, pptx, 7.38, 1.78, 5.45, 3.32, { fill: PALETTE.card, border: PALETTE.border });
-    s.addText("Annual / Remediation Cost Comparison (₹ Lakhs)", {
-      x: 7.58,
-      y: 1.9,
-      w: 5.05,
-      h: 0.3,
-      fontFace: FONT,
-      fontSize: 12,
-      bold: true,
-      color: PALETTE.ink,
-      margin: 0,
-    });
-
-    s.addChart(
-      pptx.ChartType.bar,
-      [
-        {
-          name: "INR Lakhs",
-          labels: [
-            "VAK-GMP (1 Suite / Yr)",
-            "Single FDA 483 Fix",
-            "Legacy MES Upgrade",
-          ],
-          values: [1.44, 75, 150],
-        },
-      ],
-      {
-        x: 7.52,
-        y: 2.26,
-        w: 5.15,
-        h: 2.68,
-        barDir: "bar",
-        showLegend: false,
-        showTitle: false,
-        chartColors: [PALETTE.emerald, PALETTE.vermilion, PALETTE.cobalt],
-        showValue: true,
-        dataLabelFormatCode: "0.00",
-        dataLabelPosition: "outEnd",
-        dataLabelColor: PALETTE.ink,
-        dataLabelFontFace: FONT,
-        dataLabelFontSize: 10,
-        catAxisLabelFontFace: FONT,
-        catAxisLabelFontSize: 10,
-        catAxisLabelColor: PALETTE.ink,
-        valAxisHidden: false,
-        valAxisMaxVal: 180,
-        valAxisLabelFontSize: 9,
-        valAxisLabelColor: PALETTE.muted,
-        valGridLine: { color: PALETTE.border, style: "dash" },
-        catGridLine: { style: "none" },
-      }
-    );
-
-    // ROI Callout Card
-    addCard(s, pptx, 7.38, 5.26, 5.45, 1.32, {
+    // Left bottom ROI callout bar
+    addCard(s, pptx, 0.5, 5.56, 6.25, 1.14, {
       fill: PALETTE.emeraldSoft,
       border: PALETTE.emerald,
       borderPt: 1,
     });
-    s.addImage({ path: iconPath("zap-amber"), x: 7.58, y: 5.48, w: 0.44, h: 0.44 });
-    s.addText(">35x Compliance ROI", {
-      x: 8.12,
-      y: 5.42,
-      w: 4.5,
-      h: 0.4,
+    s.addImage({ path: iconPath("zap-amber"), x: 0.7, y: 5.88, w: 0.42, h: 0.42 });
+    s.addText(">35x Compliance ROI vs Legacy MES", {
+      x: 1.24,
+      y: 5.68,
+      w: 5.3,
+      h: 0.34,
       fontFace: FONT,
-      fontSize: 20,
+      fontSize: 16,
       bold: true,
       color: PALETTE.emerald,
       margin: 0,
     });
     s.addText(
-      "₹1.44L/yr per suite vs ₹50L–₹2.5 Cr legacy MES CapEx — pays back by preventing a single batch rejection or CDSCO shutdown.",
+      "₹1.44L/yr per suite vs ₹50L–₹2.5 Cr MES CapEx or ₹75L single Form 483 remediation — pays back on the very first blocked OOS deviation.",
       {
-        x: 8.12,
-        y: 5.84,
-        w: 4.55,
-        h: 0.62,
+        x: 1.24,
+        y: 6.04,
+        w: 5.32,
+        h: 0.58,
         fontFace: FONT,
-        fontSize: 10.5,
+        fontSize: 9.8,
         color: PALETTE.body,
+        margin: 0,
+      }
+    );
+
+    // Right Top: Live Cloud Run Observed Benchmarks Panel
+    addTopAccentCard(s, pptx, 6.95, 1.76, 5.88, 2.48, PALETTE.cobalt);
+    s.addText("Live Cloud Run Observed Benchmarks", {
+      x: 7.15,
+      y: 1.92,
+      w: 5.45,
+      h: 0.3,
+      fontFace: FONT,
+      fontSize: 12.5,
+      bold: true,
+      color: PALETTE.ink,
+      margin: 0,
+    });
+
+    const benchTiles = [
+      {
+        label: "AUDIO TTFA (p50 / p95)",
+        val: `${ttfaP50} ms / ${ttfaP95} ms`,
+        sub: `min ${ttfaMin} ms over wss://`,
+        color: PALETTE.cobalt,
+      },
+      {
+        label: "POLICY INTERCEPT",
+        val: `${policyP50} ms`,
+        sub: `M-104 hard block · ERP ${erpP50} ms`,
+        color: PALETTE.vermilion,
+      },
+      {
+        label: "PART 11 ED25519 + SEAL",
+        val: `${esignP50} s · ${sealP50} ms`,
+        sub: "PIN #4029 Dual-Witness E2E",
+        color: PALETTE.emerald,
+      },
+      {
+        label: "AUTOMATED PYTEST SUITE",
+        val: "14 / 14 Passing",
+        sub: "Lock, Vertex, Ed25519 & Thought Filter",
+        color: PALETTE.emerald,
+      },
+    ];
+
+    benchTiles.forEach((b, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const bx = 7.15 + col * 2.78;
+      const by = 2.3 + row * 0.92;
+      addCard(s, pptx, bx, by, 2.66, 0.84, {
+        fill: "FFFFFF",
+        border: PALETTE.border,
+        radius: 0.06,
+      });
+      s.addText(b.label, {
+        x: bx + 0.12,
+        y: by + 0.07,
+        w: 2.42,
+        h: 0.18,
+        fontFace: MONO,
+        fontSize: 8.2,
+        bold: true,
+        color: PALETTE.muted,
+        margin: 0,
+      });
+      s.addText(b.val, {
+        x: bx + 0.12,
+        y: by + 0.27,
+        w: 2.42,
+        h: 0.3,
+        fontFace: MONO,
+        fontSize: 13.5,
+        bold: true,
+        color: b.color,
+        margin: 0,
+      });
+      s.addText(b.sub, {
+        x: bx + 0.12,
+        y: by + 0.58,
+        w: 2.42,
+        h: 0.2,
+        fontFace: FONT,
+        fontSize: 8.5,
+        color: PALETTE.body,
+        margin: 0,
+      });
+    });
+
+    // Right Bottom: Live Benchmarks + Tamper Detection Proof Card
+    addCard(s, pptx, 6.95, 4.36, 5.88, 2.34, {
+      fill: PALETTE.dark,
+      border: PALETTE.vermilion,
+      borderPt: 1,
+    });
+    s.addImage({
+      path: assetPath("opt_live_tamper.jpg"),
+      x: 7.07,
+      y: 4.52,
+      w: 3.58,
+      h: 2.01,
+    });
+    s.addText("LIVE TAMPER PROOF", {
+      x: 10.76,
+      y: 4.5,
+      w: 1.96,
+      h: 0.26,
+      fontFace: MONO,
+      fontSize: 9.5,
+      bold: true,
+      color: "FCA5A5",
+      margin: 0,
+    });
+    s.addText(
+      [
+        { text: "✓ 3/3 Steps Sealed SHA-256\n", options: { color: "6EE7B7", breakLine: false } },
+        { text: "✓ /simulate-tamper caught Step 02 (12.40→12.45)\n", options: { color: "F1F4F2" } },
+        { text: "✓ Zero race under async lock\n", options: { color: "F1F4F2" } },
+        { text: "✓ Production B-409 reset clean", options: { color: "93C5FD" } },
+      ],
+      {
+        x: 10.76,
+        y: 4.82,
+        w: 1.96,
+        h: 1.72,
+        fontFace: FONT,
+        fontSize: 9.2,
+        lineSpacingMultiple: 1.18,
         margin: 0,
       }
     );
   }
 
   // =========================================================================
-  // SLIDE 11: MARKET SIZING (TAM/SAM/SOM) & ROADMAP
+  // SLIDE 11: MARKET SIZING & ROUND 1 REVIEWER FEEDBACK VALIDATION
   // =========================================================================
   {
     const s = pptx.addSlide();
     addChrome(
       s,
-      "Market Sizing (TAM / SAM / SOM) & Commercial Roadmap",
-      "Bottom-up sizing across India's 10,500 pharma facilities with DoP RPTUAS subsidy-assisted GTM.",
-      "Sources: IBEF (Aug 2026); Pharmexcil (Nov 2026); PIB India (Mar 2026); CDSCO Dashboard (2026); DoP RPTUAS (Mar 2026).",
+      "Market Sizing (TAM / SAM / SOM) & Reviewer Validation",
+      "Bottom-up India pharma sizing with DoP RPTUAS co-funding — plus Round 1 reviewer asks verified live.",
+      "Sources: IBEF (Aug 2026); Pharmexcil (Nov 2026); CDSCO Dashboard (2026); DoP RPTUAS (Mar 2026).",
       11
     );
 
@@ -1220,7 +1420,6 @@ async function buildDeck() {
       h: 3.68,
     });
 
-    // Bottom-left summary card
     addCard(s, pptx, 0.5, 5.6, 6.1, 1.12, { fill: PALETTE.card, border: PALETTE.border });
     s.addText("Bottom-Up Go-To-Market Wedge", {
       x: 0.7,
@@ -1248,12 +1447,12 @@ async function buildDeck() {
     );
 
     // Right Top: 3-Phase Rollout Card
-    addTopAccentCard(s, pptx, 6.84, 1.78, 5.99, 3.06, PALETTE.cobalt);
-    s.addText("3-Phase Execution Roadmap", {
+    addTopAccentCard(s, pptx, 6.84, 1.78, 5.99, 2.74, PALETTE.cobalt);
+    s.addText("3-Phase Commercial Rollout", {
       x: 7.06,
-      y: 1.98,
+      y: 1.96,
       w: 5.5,
-      h: 0.32,
+      h: 0.3,
       fontFace: FONT,
       fontSize: 13.5,
       bold: true,
@@ -1280,32 +1479,32 @@ async function buildDeck() {
     ];
 
     phases.forEach((ph, idx) => {
-      const py = 2.42 + idx * 0.76;
-      addPill(s, pptx, 7.06, py, 1.45, 0.54, ph.tag, {
+      const py = 2.36 + idx * 0.68;
+      addPill(s, pptx, 7.06, py, 1.45, 0.48, ph.tag, {
         fill: "FFFFFF",
         border: ph.color,
         color: ph.color,
-        fontSize: 10,
+        fontSize: 9.8,
       });
       s.addText(ph.desc, {
         x: 8.64,
         y: py,
         w: 3.98,
-        h: 0.54,
+        h: 0.48,
         fontFace: FONT,
-        fontSize: 10.5,
+        fontSize: 10.2,
         color: PALETTE.body,
         valign: "middle",
         margin: 0,
       });
     });
 
-    // Right Bottom: Macro Tailwinds Strip
-    addTopAccentCard(s, pptx, 6.84, 5.02, 5.99, 1.7, PALETTE.emerald);
-    s.addText("Indian Pharma Macro Tailwinds", {
+    // Right Bottom: Round 1 Reviewer Feedback Validated in Prototype
+    addTopAccentCard(s, pptx, 6.84, 4.68, 5.99, 2.04, PALETTE.emerald, PALETTE.emeraldSoft);
+    s.addText("Round 1 Reviewer Feedback — Validated in Prototype", {
       x: 7.06,
-      y: 5.18,
-      w: 5.5,
+      y: 4.86,
+      w: 5.55,
       h: 0.3,
       fontFace: FONT,
       fontSize: 12.5,
@@ -1314,32 +1513,44 @@ async function buildDeck() {
       margin: 0,
     });
 
-    const tailwinds = [
-      { num: "$60B → $130B", label: "Domestic Market by 2030" },
-      { num: "$31.12B", label: "FY26 Exports ($32–33B FY27)" },
-      { num: "₹10,000 Cr", label: "Biopharma SHAKTI Outlay" },
+    const feedbackItems = [
+      {
+        title: "✓ Decoupled ERP (SAP/LIMS) & OPC-UA SCADA Adapters",
+        sub: `Implemented live adapter layer (erp_adapter + scada_adapter, ns=2;s=Suite04.DiffPressurePa live fault injection, ${erpP50} ms p50).`,
+      },
+      {
+        title: "✓ End-to-End 21 CFR Part 11 Dual-Witness Benchmarked",
+        sub: "Enforced QA PIN #4029 re-auth, Ed25519 signature verification, live Cloud Run telemetry, and 1-click SHA-256 tamper proof.",
+      },
     ];
-    tailwinds.forEach((tw, idx) => {
-      const tx = 7.06 + idx * 1.92;
-      s.addText(tw.num, {
-        x: tx,
-        y: 5.58,
-        w: 1.82,
-        h: 0.38,
+
+    feedbackItems.forEach((fb, idx) => {
+      const fy = 5.22 + idx * 0.72;
+      addCard(s, pptx, 7.06, fy, 5.55, 0.64, {
+        fill: "FFFFFF",
+        border: PALETTE.emerald,
+        borderPt: 0.6,
+        radius: 0.06,
+      });
+      s.addText(fb.title, {
+        x: 7.18,
+        y: fy + 0.06,
+        w: 5.3,
+        h: 0.22,
         fontFace: FONT,
-        fontSize: 14,
+        fontSize: 10.2,
         bold: true,
-        color: PALETTE.ink,
+        color: PALETTE.emerald,
         margin: 0,
       });
-      s.addText(tw.label, {
-        x: tx,
-        y: 5.98,
-        w: 1.82,
-        h: 0.52,
+      s.addText(fb.sub, {
+        x: 7.18,
+        y: fy + 0.28,
+        w: 5.3,
+        h: 0.32,
         fontFace: FONT,
-        fontSize: 9.8,
-        color: PALETTE.muted,
+        fontSize: 9.2,
+        color: PALETTE.body,
         margin: 0,
       });
     });
@@ -1359,32 +1570,20 @@ async function buildDeck() {
       h: 7.5,
     });
 
-    s.addText(
-      `${CONFIG.teamName}  ·  ${CONFIG.problemStatement}  ·  Team Leader: ${CONFIG.teamLeader}`,
-      {
-        x: 0.8,
-        y: 6.42,
-        w: 11.733,
-        h: 0.34,
-        align: "center",
-        fontFace: FONT,
-        fontSize: 12,
-        bold: true,
-        color: "E2E8F0",
-        margin: 0,
-      }
-    );
+    addCard(s, pptx, 0.8, 6.34, 11.733, 0.98, {
+      fill: PALETTE.dark,
+      border: PALETTE.emerald,
+      borderPt: 0.75,
+      radius: 0.08,
+    });
 
     s.addText(
       [
-        { text: "Studio Demo Video: ", options: { color: "94A3B8", bold: false } },
+        { text: "Live Prototype: ", options: { color: "94A3B8" } },
         {
-          text: CONFIG.demoVideoUrl,
+          text: CONFIG.frontendUrl,
           options: {
-            hyperlink: {
-              url: CONFIG.demoVideoUrl,
-              tooltip: "Watch VAK-GMP Demo Video on YouTube",
-            },
+            hyperlink: { url: CONFIG.frontendUrl, tooltip: "Open VAK-GMP on Cloud Run" },
             color: "6EE7B7",
             bold: true,
             underline: { style: "sng" },
@@ -1392,13 +1591,64 @@ async function buildDeck() {
         },
       ],
       {
-        x: 0.8,
-        y: 6.8,
-        w: 11.733,
-        h: 0.34,
+        x: 1.0,
+        y: 6.4,
+        w: 11.333,
+        h: 0.26,
+        align: "center",
+        fontFace: MONO,
+        fontSize: 10,
+        margin: 0,
+      }
+    );
+
+    s.addText(
+      [
+        { text: "GitHub Repo: ", options: { color: "94A3B8" } },
+        {
+          text: CONFIG.githubUrl,
+          options: {
+            hyperlink: { url: CONFIG.githubUrl, tooltip: "Open VAK-GMP GitHub Repository" },
+            color: "93C5FD",
+            bold: true,
+            underline: { style: "sng" },
+          },
+        },
+        { text: "    |    Final Demo Video: ", options: { color: "94A3B8" } },
+        {
+          text: CONFIG.demoVideoUrl,
+          options: {
+            hyperlink: { url: CONFIG.demoVideoUrl, tooltip: "Watch Final Demo Video on YouTube" },
+            color: "6EE7B7",
+            bold: true,
+            underline: { style: "sng" },
+          },
+        },
+      ],
+      {
+        x: 1.0,
+        y: 6.68,
+        w: 11.333,
+        h: 0.26,
+        align: "center",
+        fontFace: MONO,
+        fontSize: 9.8,
+        margin: 0,
+      }
+    );
+
+    s.addText(
+      "100% Built with Google Gemini  ·  Ideated & Orchestrated with Gemini  ·  Built with Antigravity (Gemini 4 Neon Orchestrator)",
+      {
+        x: 1.0,
+        y: 6.96,
+        w: 11.333,
+        h: 0.28,
         align: "center",
         fontFace: FONT,
-        fontSize: 11.5,
+        fontSize: 10.5,
+        bold: true,
+        color: "E2E8F0",
         margin: 0,
       }
     );

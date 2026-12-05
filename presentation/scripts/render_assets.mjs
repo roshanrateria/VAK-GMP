@@ -101,7 +101,7 @@ const PROCESS_FLOW_SVG = `
   <text x="38" y="193" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Cleanroom Floor Edge</text>
   <text x="38" y="216" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Hinglish / Indic speech</text>
   <text x="38" y="236" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• 78 dB HEPA noise gate</text>
-  <text x="38" y="256" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• 1FPS OCR (drum, scale, Pa)</text>
+  <text x="38" y="256" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Gemini 2.5 Flash 2D box_2d</text>
 
   <line x1="234" y1="210" x2="274" y2="210" stroke="#475569" stroke-width="2" marker-end="url(#arr-slate)"/>
 
@@ -145,8 +145,8 @@ const PROCESS_FLOW_SVG = `
   <rect x="1004" y="24" width="192" height="108" rx="8" fill="#ECFDF5" stroke="#0D7A5F" stroke-width="1.8"/>
   <text x="1018" y="48" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0D7A5F">5A. ALCOA+ SEAL</text>
   <text x="1018" y="72" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F172A">eBMR Step Committed</text>
-  <text x="1018" y="94" font-family="Consolas, monospace" font-size="10.5" fill="#0D7A5F">SHA-256 Chain Sealed</text>
-  <text x="1018" y="113" font-family="Consolas, monospace" font-size="10.5" fill="#334155">CONTEMPORANEOUS Δ 0.4s</text>
+  <text x="1018" y="94" font-family="Consolas, monospace" font-size="10" fill="#0D7A5F">_EBMR_WRITE_LOCK · SHA-256</text>
+  <text x="1018" y="113" font-family="Consolas, monospace" font-size="10.5" fill="#334155">CONTEMPORANEOUS Δ 10.5 ms</text>
 
   <!-- Red Path (Bottom) -->
   <path d="M 642 294 L 642 336 L 766 336" fill="none" stroke="#B91C1C" stroke-width="2.2" marker-end="url(#arr-red)"/>
@@ -170,10 +170,10 @@ const PROCESS_FLOW_SVG = `
   <rect x="1004" y="268" width="192" height="28" rx="8" fill="#EFF6FF"/>
   <rect x="1004" y="288" width="192" height="8" fill="#EFF6FF"/>
   <text x="1016" y="286" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#1E50B5">5B. QA GATE &amp; SWAP</text>
-  <text x="1016" y="316" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">Dual-Witness E-Sign</text>
+  <text x="1016" y="316" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#0F172A">Ed25519 PIN #4029</text>
   <text x="1016" y="336" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Swap Lot M-104 → M-112</text>
   <text x="1016" y="355" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">HVAC restored ≥ 15.0 Pa</text>
-  <text x="1016" y="374" font-family="Consolas, monospace" font-size="10" font-weight="700" fill="#0D7A5F">Read-Back &amp; SHA-256 Seal</text>
+  <text x="1016" y="374" font-family="Consolas, monospace" font-size="9.5" font-weight="700" fill="#0D7A5F">_EBMR_WRITE_LOCK · SHA-256</text>
 </svg>
 `;
 
@@ -192,30 +192,30 @@ const ARCHITECTURE_SVG = `
   <!-- Zone 1: Cleanroom Edge -->
   <rect x="20" y="24" width="236" height="432" rx="8" fill="#0D100F" stroke="#252C29" stroke-width="1.5"/>
   <text x="36" y="52" font-family="Consolas, monospace" font-size="11" font-weight="700" fill="#6EE7B7">1. CLEANROOM EDGE</text>
-  <text x="36" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#94A3B8">Suite 04 · Grade B</text>
+  <text x="36" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">Next.js Standalone · Cloud Run</text>
 
-  <rect x="36" y="96" width="204" height="84" rx="6" fill="#161B19" stroke="#2D3733"/>
-  <text x="48" y="120" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#F1F4F2">Bone-Conduction Headset</text>
-  <text x="48" y="142" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">Hands-free Hinglish capture</text>
+  <rect x="36" y="96" width="204" height="86" rx="6" fill="#161B19" stroke="#2D3733"/>
+  <text x="48" y="120" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#F1F4F2">Web Audio AudioWorklet</text>
+  <text x="48" y="142" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">Hinglish + 78 dB HEPA gate</text>
   <text x="48" y="162" font-family="Consolas, monospace" font-size="10.5" fill="#93C5FD">16 kHz PCM In / 24 kHz Out</text>
 
-  <rect x="36" y="198" width="204" height="84" rx="6" fill="#161B19" stroke="#2D3733"/>
-  <text x="48" y="222" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#F1F4F2">Overhead 1080p Camera</text>
-  <text x="48" y="244" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">Drum, balance &amp; gauge sight</text>
-  <text x="48" y="264" font-family="Consolas, monospace" font-size="10.5" fill="#6EE7B7">1.0 FPS Base64 JPEG</text>
+  <rect x="36" y="198" width="204" height="86" rx="6" fill="#161B19" stroke="#2D3733"/>
+  <text x="48" y="222" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#F1F4F2">Preloaded Clips + Webcam</text>
+  <text x="48" y="244" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">Zero-black-screen viewport</text>
+  <text x="48" y="264" font-family="Consolas, monospace" font-size="10.5" fill="#6EE7B7">1.0 FPS Base64 JPEG Stream</text>
 
   <rect x="36" y="300" width="204" height="132" rx="6" fill="#161B19" stroke="#2D3733"/>
-  <text x="48" y="324" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#F1F4F2">Next.js Floor Terminal</text>
-  <text x="48" y="346" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">• Web Audio AudioWorklet</text>
-  <text x="48" y="366" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">• Zeiss optical reticle HUD</text>
-  <text x="48" y="386" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">• Spoken read-back lock bar</text>
+  <text x="48" y="324" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#F1F4F2">/api/runtime-config UI</text>
+  <text x="48" y="346" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">• Dynamic WSS discovery</text>
+  <text x="48" y="366" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">• Live 2D box_2d reticle HUD</text>
+  <text x="48" y="386" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">• Ed25519 QA Hold Drawer</text>
   <text x="48" y="410" font-family="Consolas, monospace" font-size="10.5" fill="#FCD34D">Zero-touch cleanroom UI</text>
 
   <!-- Connector 1 -> 2 -->
   <line x1="256" y1="220" x2="320" y2="220" stroke="#1E50B5" stroke-width="2.2" marker-end="url(#arw)"/>
   <line x1="320" y1="250" x2="256" y2="250" stroke="#0D7A5F" stroke-width="2.2" marker-end="url(#arw-em)"/>
   <rect x="261" y="188" width="56" height="24" rx="4" fill="#EFF6FF" stroke="#BFDBFE"/>
-  <text x="289" y="204" text-anchor="middle" font-family="Consolas, monospace" font-size="9.5" font-weight="700" fill="#1E50B5">WSS/RTC</text>
+  <text x="289" y="204" text-anchor="middle" font-family="Consolas, monospace" font-size="9.5" font-weight="700" fill="#1E50B5">WSS/TLS</text>
   <rect x="261" y="258" width="56" height="24" rx="4" fill="#ECFDF5" stroke="#A7F3D0"/>
   <text x="289" y="274" text-anchor="middle" font-family="Consolas, monospace" font-size="9.5" font-weight="700" fill="#0D7A5F">24kHz</text>
 
@@ -223,85 +223,88 @@ const ARCHITECTURE_SVG = `
   <rect x="326" y="24" width="276" height="432" rx="8" fill="#FFFFFF" stroke="#1E50B5" stroke-width="1.8"/>
   <rect x="326" y="24" width="276" height="44" rx="8" fill="#EFF6FF"/>
   <rect x="326" y="56" width="276" height="12" fill="#EFF6FF"/>
-  <text x="342" y="48" font-family="Consolas, monospace" font-size="11" font-weight="700" fill="#1E50B5">2. CLOUD RUN · ADK ENGINE</text>
-  <text x="342" y="64" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" fill="#475569">Session Affinity · FastAPI Streaming</text>
+  <text x="340" y="46" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#1E50B5">2. CLOUD RUN · ADK ENGINE</text>
+  <text x="340" y="62" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#475569">--session-affinity · --max-instances=1</text>
 
-  <rect x="342" y="86" width="244" height="130" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
-  <text x="356" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#1E50B5">Gemini 3.8 Live API</text>
-  <text x="356" y="132" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Native Audio-to-Audio (&lt;400ms)</text>
-  <text x="356" y="152" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Proactive Audio (78 dB filter)</text>
-  <text x="356" y="172" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Affective Dialog + Barge-In</text>
-  <text x="356" y="196" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#1E50B5">bidiGenerateContent Stream</text>
+  <rect x="342" y="84" width="244" height="122" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
+  <text x="356" y="108" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#1E50B5">Gemini 3.8 Live API</text>
+  <text x="356" y="128" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Native Hinglish Audio (849 ms p50)</text>
+  <text x="356" y="147" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• 78 dB Proactive Noise Gate</text>
+  <text x="356" y="166" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Thought-filtered transcript emit</text>
+  <text x="356" y="190" font-family="Consolas, monospace" font-size="10" font-weight="700" fill="#1E50B5">bidiGenerateContent + Barge-In</text>
 
-  <rect x="342" y="232" width="244" height="104" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
-  <text x="356" y="256" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Google ADK Orchestrator</text>
-  <text x="356" y="278" font-family="Consolas, monospace" font-size="11" fill="#334155">Runner · LiveRequestQueue</text>
-  <text x="356" y="298" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Non-blocking run_live() loop</text>
-  <text x="356" y="318" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Parallel tool execution fan-out</text>
+  <rect x="342" y="218" width="244" height="106" rx="6" fill="#ECFDF5" stroke="#0D7A5F" stroke-width="1.4"/>
+  <text x="356" y="242" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0D7A5F">Gemini 2.5 Flash Sidecar</text>
+  <text x="356" y="262" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Parallel non-blocking async task</text>
+  <text x="356" y="281" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Dynamic 2D box_2d [0..1000]</text>
+  <text x="356" y="302" font-family="Consolas, monospace" font-size="10" font-weight="700" fill="#0D7A5F">Zero audio stream blocking</text>
 
-  <rect x="342" y="352" width="244" height="86" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
-  <text x="356" y="376" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Context &amp; Read-Back State</text>
-  <text x="356" y="398" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Tracks active step, staged lot,</text>
-  <text x="356" y="418" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">and confirmation lock state</text>
+  <rect x="342" y="336" width="244" height="102" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="356" y="360" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">FastAPI + google-adk</text>
+  <text x="356" y="381" font-family="Consolas, monospace" font-size="10.5" fill="#334155">runner.run_live(LiveRequestQueue)</text>
+  <text x="356" y="401" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Parallel tool execution fan-out</text>
+  <text x="356" y="421" font-family="Consolas, monospace" font-size="10" font-weight="700" fill="#B45309">MAX_LIVE_SESSION_SECONDS = 300</text>
 
   <!-- Connector 2 -> 3 -->
   <line x1="602" y1="230" x2="646" y2="230" stroke="#1E50B5" stroke-width="2.2" marker-end="url(#arw)"/>
-  <text x="624" y="218" text-anchor="middle" font-family="Consolas, monospace" font-size="9" font-weight="700" fill="#1E50B5">gRPC</text>
+  <text x="624" y="218" text-anchor="middle" font-family="Consolas, monospace" font-size="9" font-weight="700" fill="#1E50B5">ADK</text>
 
-  <!-- Zone 3: Governance & Knowledge -->
+  <!-- Zone 3: Deterministic Governance & RAG -->
   <rect x="652" y="24" width="256" height="432" rx="8" fill="#FFFFFF" stroke="#B45309" stroke-width="1.8"/>
   <rect x="652" y="24" width="256" height="44" rx="8" fill="#FFFBEB"/>
   <rect x="652" y="56" width="256" height="12" fill="#FFFBEB"/>
-  <text x="668" y="48" font-family="Consolas, monospace" font-size="11" font-weight="700" fill="#B45309">3. GOVERNANCE &amp; RAG</text>
-  <text x="668" y="64" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" fill="#78350F">Pre-Write Policy Enforcement</text>
+  <text x="668" y="46" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#B45309">3. GOVERNANCE &amp; RAG</text>
+  <text x="668" y="62" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#78350F">Deterministic Code Outside LLM</text>
 
-  <rect x="668" y="86" width="224" height="132" rx="6" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.5"/>
-  <text x="682" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#B91C1C">ADK Policy Gateway</text>
-  <text x="682" y="130" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#991B1B">before_tool_callback()</text>
-  <text x="682" y="152" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Blocks QUARANTINED lots</text>
-  <text x="682" y="172" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Blocks pressure &lt; 15.0 Pa</text>
-  <text x="682" y="192" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Enforces spoken read-back</text>
+  <rect x="668" y="84" width="224" height="140" rx="6" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.5"/>
+  <text x="682" y="108" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#B91C1C">ADK Policy Gateway</text>
+  <text x="682" y="127" font-family="Consolas, monospace" font-size="10" font-weight="700" fill="#991B1B">before_tool_callback + _WRITE_LOCK</text>
+  <text x="682" y="148" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Blocks M-104 (40 ms intercept)</text>
+  <text x="682" y="168" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Blocks pressure &lt; 15.0 Pa</text>
+  <text x="682" y="188" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Enforces spoken read-back</text>
+  <text x="682" y="208" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• Targets Step 03 QA_HOLD</text>
 
-  <rect x="668" y="232" width="224" height="96" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
-  <text x="682" y="256" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Model Armor Guardrails</text>
-  <text x="682" y="278" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Prompt injection &amp; safety</text>
-  <text x="682" y="298" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">filtering across tool schemas</text>
+  <rect x="668" y="236" width="224" height="100" rx="6" fill="#ECFDF5" stroke="#0D7A5F" stroke-width="1.4"/>
+  <text x="682" y="260" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0D7A5F">Live Vertex AI Search</text>
+  <text x="682" y="280" font-family="Consolas, monospace" font-size="10" fill="#1E293B">gs://vak-gmp-sops-demo/*.pdf</text>
+  <text x="682" y="300" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">Cross-lingual Hindi grounding</text>
+  <text x="682" y="320" font-family="Consolas, monospace" font-size="10" font-weight="700" fill="#0D7A5F">Pins Rev.4 · Rejects Rev.3</text>
 
-  <rect x="668" y="342" width="224" height="96" rx="6" fill="#ECFDF5" stroke="#0D7A5F" stroke-width="1.4"/>
-  <text x="682" y="366" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0D7A5F">Vertex AI Search (RAG)</text>
-  <text x="682" y="388" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">English SOPs &amp; MFR index</text>
-  <text x="682" y="408" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#0D7A5F">Pins Rev.4 · Rejects Rev.3</text>
+  <rect x="668" y="348" width="224" height="90" rx="6" fill="#EFF6FF" stroke="#1E50B5" stroke-width="1.4"/>
+  <text x="682" y="372" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1E50B5">21 CFR Part 11 Crypto</text>
+  <text x="682" y="392" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">Ed25519 Dual-Witness (#QA-402)</text>
+  <text x="682" y="414" font-family="Consolas, monospace" font-size="10" font-weight="700" fill="#1E50B5">PIN 4029 Re-Auth + SHA-256</text>
 
   <!-- Connector 3 -> 4 -->
   <line x1="908" y1="230" x2="952" y2="230" stroke="#0D7A5F" stroke-width="2.2" marker-end="url(#arw-em)"/>
   <text x="930" y="218" text-anchor="middle" font-family="Consolas, monospace" font-size="9" font-weight="700" fill="#0D7A5F">SQL/REST</text>
 
-  <!-- Zone 4: Enterprise System of Record -->
+  <!-- Zone 4: System of Record & Adapters -->
   <rect x="958" y="24" width="242" height="432" rx="8" fill="#FFFFFF" stroke="#0D7A5F" stroke-width="1.8"/>
   <rect x="958" y="24" width="242" height="44" rx="8" fill="#ECFDF5"/>
   <rect x="958" y="56" width="242" height="12" fill="#ECFDF5"/>
-  <text x="972" y="48" font-family="Consolas, monospace" font-size="11" font-weight="700" fill="#0D7A5F">4. SYSTEM OF RECORD</text>
-  <text x="972" y="64" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" fill="#065F46">21 CFR Part 11 · Schedule M</text>
+  <text x="972" y="46" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#0D7A5F">4. SYSTEM OF RECORD</text>
+  <text x="972" y="62" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#065F46">21 CFR Part 11 · Schedule M</text>
 
-  <rect x="972" y="86" width="214" height="84" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
-  <text x="984" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Cloud SQL PostgreSQL</text>
-  <text x="984" y="130" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">SHA-256 hash-chained eBMR</text>
-  <text x="984" y="150" font-family="Consolas, monospace" font-size="10" fill="#0D7A5F">Immutable ALCOA+ Ledger</text>
+  <rect x="972" y="84" width="214" height="96" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="984" y="108" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">SQLite Async Ledger</text>
+  <text x="984" y="128" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">aiosqlite SHA-256 hash chain</text>
+  <text x="984" y="148" font-family="Consolas, monospace" font-size="10" fill="#0D7A5F">ALCOA+ Commit: 10.5 ms p50</text>
+  <text x="984" y="166" font-family="Consolas, monospace" font-size="10" fill="#B91C1C">/simulate-tamper Proof</text>
 
-  <rect x="972" y="182" width="214" height="80" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
-  <text x="984" y="206" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">GCS WORM Audit Vault</text>
-  <text x="984" y="226" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Object-locked 1FPS frames,</text>
-  <text x="984" y="244" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">audio clips &amp; CAPA briefs</text>
+  <rect x="972" y="192" width="214" height="114" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="984" y="216" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F172A">SAP/LIMS &amp; OPC-UA</text>
+  <text x="984" y="236" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Decoupled ERP lots (P-882,</text>
+  <text x="984" y="254" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">M-104 quarantined, M-112)</text>
+  <text x="984" y="274" font-family="Consolas, monospace" font-size="9.5" fill="#1E50B5">ns=2;s=Suite04.DiffPressurePa</text>
+  <text x="984" y="292" font-family="Consolas, monospace" font-size="9.5" fill="#0D7A5F">Adapter Query: 10.5 ms p50</text>
 
-  <rect x="972" y="274" width="214" height="78" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
-  <text x="984" y="298" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">ERP / LIMS &amp; SCADA</text>
-  <text x="984" y="318" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Lot release, calibration,</text>
-  <text x="984" y="336" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">cleanroom HVAC telemetry</text>
-
-  <rect x="972" y="364" width="214" height="74" rx="6" fill="#EFF6FF" stroke="#1E50B5"/>
-  <text x="984" y="388" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1E50B5">QA Control Tower</text>
-  <text x="984" y="408" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">Live OOS deviations &amp;</text>
-  <text x="984" y="426" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">Dual-Witness E-Signatures</text>
+  <rect x="972" y="318" width="214" height="120" rx="6" fill="#EFF6FF" stroke="#1E50B5"/>
+  <text x="984" y="342" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#1E50B5">Benchmarks &amp; Audit API</text>
+  <text x="984" y="362" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• GET /api/benchmarks p50/p95</text>
+  <text x="984" y="382" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• POST /authorize Ed25519</text>
+  <text x="984" y="402" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">• 21 CFR Part 11 JSON Export</text>
+  <text x="984" y="422" font-family="Consolas, monospace" font-size="10" font-weight="700" fill="#0D7A5F">14/14 Pytest Verified</text>
 </svg>
 `;
 
@@ -321,19 +324,19 @@ const AGENT_LOOP_SVG = `
   <rect x="0" y="0" width="560" height="480" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
 
   <!-- Center Telemetry Hub -->
-  <rect x="180" y="196" width="200" height="88" rx="8" fill="#0D100F" stroke="#252C29" stroke-width="1.5"/>
-  <text x="280" y="222" text-anchor="middle" font-family="Consolas, monospace" font-size="11" font-weight="700" fill="#6EE7B7">ADK RUN_LIVE() LOOP</text>
-  <text x="280" y="246" text-anchor="middle" font-family="Consolas, monospace" font-size="18" font-weight="700" fill="#FFFFFF">&lt; 400 ms TTFA</text>
-  <text x="280" y="268" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#94A3B8">Non-blocking audio stream</text>
+  <rect x="172" y="196" width="216" height="88" rx="8" fill="#0D100F" stroke="#252C29" stroke-width="1.5"/>
+  <text x="280" y="220" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#6EE7B7">CLOUD RUN · DUAL GEMINI</text>
+  <text x="280" y="246" text-anchor="middle" font-family="Consolas, monospace" font-size="17" font-weight="700" fill="#FFFFFF">849 ms p50 TTFA</text>
+  <text x="280" y="268" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" fill="#94A3B8">3.8 Live Audio + 2.5 Flash Vision</text>
 
   <!-- State 1: Top Left -->
   <rect x="24" y="24" width="224" height="126" rx="8" fill="#FFFFFF" stroke="#1E50B5" stroke-width="1.6"/>
   <rect x="24" y="24" width="224" height="28" rx="8" fill="#EFF6FF"/>
   <rect x="24" y="44" width="224" height="8" fill="#EFF6FF"/>
-  <text x="38" y="42" font-family="Consolas, monospace" font-size="11" font-weight="700" fill="#1E50B5">01 · PROACTIVE LISTEN</text>
-  <text x="38" y="72" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F172A">Voice + 1FPS Vision</text>
-  <text x="38" y="94" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• Ignores 78 dB HEPA noise</text>
-  <text x="38" y="114" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• Mid-sentence barge-in</text>
+  <text x="38" y="42" font-family="Consolas, monospace" font-size="11" font-weight="700" fill="#1E50B5">01 · DUAL-MODEL INPUT</text>
+  <text x="38" y="72" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F172A">Voice + 2.5 Flash Vision</text>
+  <text x="38" y="94" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• 78 dB HEPA noise gate</text>
+  <text x="38" y="114" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• Parallel 2D box_2d boxes</text>
   <text x="38" y="134" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• Hinglish entity extraction</text>
 
   <!-- Arrow 1 -> 2 -->
@@ -370,10 +373,10 @@ const AGENT_LOOP_SVG = `
   <rect x="24" y="330" width="224" height="28" rx="8" fill="#ECFDF5"/>
   <rect x="24" y="350" width="224" height="8" fill="#ECFDF5"/>
   <text x="38" y="348" font-family="Consolas, monospace" font-size="11" font-weight="700" fill="#0D7A5F">04 · READ-BACK &amp; SEAL</text>
-  <text x="38" y="378" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F172A">ALCOA+ Commit</text>
-  <text x="38" y="400" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• Mandatory spoken read-back</text>
-  <text x="38" y="420" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• SHA-256 chain written</text>
-  <text x="38" y="440" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• Advances to next step</text>
+  <text x="38" y="378" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F172A">ALCOA+ Commit + Ed25519</text>
+  <text x="38" y="400" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• _EBMR_WRITE_LOCK mutex</text>
+  <text x="38" y="420" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• SHA-256 chain (10.5 ms)</text>
+  <text x="38" y="440" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• PIN #4029 Dual-Witness</text>
 
   <!-- Arrow 4 -> 1 -->
   <line x1="136" y1="330" x2="136" y2="158" stroke="#0D7A5F" stroke-width="2.2" marker-end="url(#lp-em)"/>
@@ -423,7 +426,7 @@ async function main() {
   try {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 720 },
-      deviceScaleFactor: 3,
+      deviceScaleFactor: 2,
     });
     const page = await context.newPage();
 
