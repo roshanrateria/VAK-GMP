@@ -14,6 +14,21 @@
 
 ---
 
+## Live Demo Testing (Try It Live)
+
+1. Open the live app (**https://vak-gmp-frontend-657rwdmdxa-uc.a.run.app**), toggle **`[ LIVE API ]`**, and switch the **Mic** to **ON**.
+   - *Note:* If it shows an error connecting on first load (Cloud Run cold start), visit the backend link once (**https://vak-gmp-backend-657rwdmdxa-uc.a.run.app/api/health**) to wake it up and refresh the frontend.
+2. Click **`M-104`** on the Optical Bench Feed and say:
+   > **`"Lot M104 check kr lo"`**
+   - **Watch:** VAK-GMP immediately replies that Lot `M-104` is **quarantined** (deterministically blocked by the ADK Policy Gateway).
+3. Click **`M-112`** on the Optical Bench Feed and say:
+   > **`"Lot M112 aa gya h check kr lo"`**
+   - **Watch:** VAK-GMP verifies Lot `M-112` and asks you whether to **confirm and seal** the entry.
+4. Say **`"YES"`**:
+   - **Watch:** VAK-GMP logs, seals, and SHA-256 hashes the verified step live in the contemporaneous eBMR ledger.
+
+---
+
 ## Problem & Verified 2026 Context
 
 - **Revised Schedule M Mandate:** Following the December 31, 2025 compliance deadline, ~8,500 Indian pharmaceutical MSMEs must transition from retrospective paper batch records to contemporaneous digital eBMR audit trails.
